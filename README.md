@@ -40,6 +40,8 @@ Built from 1 Dec 2026 for the Long Tail hackathon.
 
 ### Why two sources
 
+![Sampling bias chart](docs/screenshots/03-bias.png)
+
 We measured that CoinGecko's megafilter index holds close to every new launchpad pool for about a week (around 37 pump.fun pools a minute, the same rate we count on chain), then drops pools that died: an hour of pump.fun launches from 20 days ago returns about 15 pools instead of about 2,000. Sampling old launches from the index would mostly pick survivors. So we only keep megafilter launches found when at most 6 days old, and use the onchain sample for older pump.fun launches. The page shows the size of the bias in its own chart.
 
 "Alive at N days" uses the snapshot taken when the token was between N and N+1 days old. Each daily snapshot catches every cohort at its current age. The first snapshot (5 Dec 2026) already gives 7 and 30 day numbers for the onchain pump.fun sample; launches found young reach day 7 and day 30 in later snapshots, so other launchpads fill in over time.
@@ -78,6 +80,8 @@ All calls go through `lib/cg.js`, which switches between `https://pro-api.coinge
 Every page that shows CoinGecko data links "Data by CoinGecko API" to https://www.coingecko.com/en/api.
 
 ## How Solana is used
+
+![Check a token](docs/screenshots/04-check.png)
 
 - **Unbiased pump.fun sample from chain.** See step 2 above: `getBlock`, `getSignaturesForAddress` on the pump.fun mint-authority account, `getTransaction`.
 - **Launchpad checked on chain.** For a sample per launchpad, `lib/rpc.js` calls `getSignaturesForAddress` on the mint back to its first transaction, then `getTransaction`, and checks which launchpad program it invoked: pump.fun `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`, Raydium LaunchLab `LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj` (LetsBonk is told apart by its platform config account `FfYek5vEz23cMkWsdJwG2oa6EphsvXSHrGpdALN4g6W1`), Meteora DBC `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN` (Meteora DBC and Bags), Moonit `MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG`. Results and example signatures are on the page.

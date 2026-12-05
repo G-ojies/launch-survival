@@ -71,7 +71,7 @@ function renderAll() {
   const t = th();
   $('#definition').innerHTML = `A token is <strong>alive</strong> when the pools CoinGecko tracks for it hold at least <strong>${usd(t.reserve)}</strong> in total and saw at least <strong>${t.trades}</strong> trade${t.trades > 1 ? 's' : ''} (buys plus sells) in the 24 hours before we looked. A token with no pool data is counted as dead. A token that migrated from its bonding curve to an AMM pool is still the same token.`;
   const last = S.snapshots[S.snapshots.length - 1];
-  $('#meta').innerHTML = `${Object.values(S.sampleSizes).reduce((a, b) => a + b.tokens, 0).toLocaleString('en-US')} sampled launches from ${S.launchRange[0]} to ${S.launchRange[1]}. ${S.snapshots.length} daily snapshot${S.snapshots.length > 1 ? 's' : ''}, latest ${last ? fmtDate(last.at) : 'none'}. <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>.`;
+  $('#meta').innerHTML = `${Object.values(S.sampleSizes).reduce((a, b) => a + b.tokens, 0).toLocaleString('en-US')} sampled launches from ${S.launchRange[0]} to ${S.launchRange[1]}. ${S.snapshots.length} snapshot${S.snapshots.length > 1 ? "s" : ""} so far (one a day from now on), latest ${last ? fmtDate(last.at) : 'none'}. <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>.`;
   renderCards();
   renderNote();
   renderCharts();
@@ -81,25 +81,37 @@ function renderAll() {
 function renderCards() {
   const S = state.S;
   const c = S.combos[state.key];
-  const score = (id) => { const r = c.head[id]?.obs[7]; return !r || !r.n ? -2 : r.n < 30 ? -1 + r.n / 1e6 : r.p; };
-  const lps = [...S.launchpads].sort((a, b) => score(b.id) - score(a.id));
+  const MIN = 30;
+  // Lead with the 7-day figure when we have enough 7-day observations,
+  // otherwise with the 1-day figure, and say which one it is.
+  // One age for every card so the big numbers compare like for like.
+  const heads = S.launchpads.map((lp) => c.head[lp.id]).filter((h) => h && h.obs[1] && h.obs[1].n >= MIN);
+  const leadAge = heads.length && heads.every((h) => h.obs[7] && h.obs[7].n >= MIN) ? 7 : 1;
+  const lead = (h) => (h.obs[leadAge] && h.obs[leadAge].n >= MIN ? leadAge : null);
+  const score = (id) => {
+    const h = c.head[id];
+    const N = h && lead(h);
+    return N === 7 ? 2 + h.obs[7].p : N === 1 ? 1 + h.obs[1].p : 0;
+  };
+  const lps = [...S.launchpads].filter((lp) => c.head[lp.id]).sort((a, b) => score(b.id) - score(a.id));
+  $('#h-head').textContent = `Headline: launches still alive ${leadAge} day${leadAge > 1 ? 's' : ''} after launch`;
   $('#cards').innerHTML = lps
     .map((lp) => {
       const h = c.head[lp.id];
-      if (!h) return '';
-      const r7 = h.obs[7];
-      const big = r7 && r7.n ? per1000(r7.p) : 'n/a';
-      const small = (N) => {
-        const r = h.obs[N];
-        return r && r.n ? `${pct(r.p)} <span class="n">(${r.k}/${r.n})</span>` : '<span class="n">not observed yet</span>';
+      const N = lead(h);
+      const r = N ? h.obs[N] : null;
+      const small = (A) => {
+        const x = h.obs[A];
+        return x && x.n ? `${pct(x.p)} <span class="n">(${x.k}/${x.n})</span>` : '<span class="n">not observed yet</span>';
       };
-      const lowN = r7 && r7.n < 30 ? '<p class="warn">Small sample, read with care.</p>' : '';
+      const others = [1, 7, 30].filter((A) => A !== N);
+      const pending = !(h.obs[7] && h.obs[7].n >= MIN) ? `<p class="warn">7-day figure fills in as our daily snapshots age${h.obs[7] && h.obs[7].n ? ` (n=${h.obs[7].n} so far)` : ''}.</p>` : '';
       return `<article class="card">
         <h3>${esc(lp.name)}</h3>
-        <p class="big">${big}<span class="unit"> in 1,000</span></p>
-        <p class="sub">launches still alive at 7 days${r7 && r7.n ? ` (${r7.k} of ${r7.n}, 95% interval ${pct(r7.ci[0])} to ${pct(r7.ci[1])})` : ''}</p>
-        <dl><dt>1 day</dt><dd>${small(1)}</dd><dt>30 days</dt><dd>${small(30)}</dd></dl>
-        ${lowN}
+        <p class="big">${r ? per1000(r.p) : 'n/a'}<span class="unit"> in 1,000</span></p>
+        <p class="sub">${r ? `still alive ${N} day${N > 1 ? 's' : ''} after launch (${r.k} of ${r.n}, 95% interval ${pct(r.ci[0])} to ${pct(r.ci[1])})` : 'not enough observations yet'}</p>
+        <dl>${others.map((A) => `<dt>${A} day${A > 1 ? 's' : ''}</dt><dd>${small(A)}</dd>`).join('')}</dl>
+        ${pending}
       </article>`;
     })
     .join('');
@@ -260,7 +272,7 @@ function renderCheck(r) {
   const v = verdict(s);
   const lines = [];
   lines.push(`<p class="verdict ${v.alive ? 'ok' : 'dead'}">${v.alive ? 'Alive' : 'Not alive'} under the current rule. <span class="small">${esc(v.why)}</span></p>`);
-  if (s && !s.error) lines.push(`<p><strong>${esc(s.name || '')} (${esc(s.symbol || '')})</strong>${s.graduated === true ? ' · graduated from its bonding curve' : s.graduated === false ? ` · still on bonding curve (${s.graduationPct ?? '?'}% to graduation)` : ''}${r.launchpadLabel ? ` · CoinGecko launchpad pool: ${esc(r.launchpadLabel)}` : ''}</p>`);
+  if (s && !s.error) lines.push(`<p><strong>${esc(s.name || '')} (${esc(s.symbol || '')})</strong>${s.graduated === true ? ' · graduated from its bonding curve' : s.graduated === false ? ` · still on its bonding curve (${s.graduationPct ?? "?"}% of the way to graduation)` : ''}${r.launchpadLabel ? ` · CoinGecko launchpad pool: ${esc(r.launchpadLabel)}` : ''}</p>`);
   if (o.error) lines.push(`<p class="warn">Mint read failed: ${esc(o.error)}</p>`);
   else if (o.isMint)
     lines.push(`<dl class="kv"><dt>Token program</dt><dd>${esc(o.tokenProgram)}</dd><dt>Supply</dt><dd>${esc(o.supply)} (raw, ${o.decimals} decimals)</dd><dt>Mint authority</dt><dd>${o.mintAuthority ? `<code>${esc(short(o.mintAuthority))}</code> (can still mint)` : 'none (revoked)'}</dd><dt>Freeze authority</dt><dd>${o.freezeAuthority ? `<code>${esc(short(o.freezeAuthority))}</code>` : 'none'}</dd><dt>Read at slot</dt><dd>${o.slot ?? '?'}</dd></dl>`);
