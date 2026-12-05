@@ -11,7 +11,11 @@ export default async function handler(req, res) {
   if (!BASE58.test(owner)) return send(res, 400, { error: 'Not a valid Solana address.' });
   let holdings;
   try {
-    holdings = await tokenAccountsByOwner(owner);
+    // Very large wallets can take longer than a serverless function may run.
+    holdings = await Promise.race([
+      tokenAccountsByOwner(owner),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timed out reading token accounts (very large wallet?)')), 20000)),
+    ]);
   } catch (e) {
     return send(res, 502, { error: 'Solana RPC error: ' + e.message });
   }
