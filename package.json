@@ -1,0 +1,13 @@
+{
+  "name": "launch-survival",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/",
+    "ingest": "node scripts/ingest.mjs daily",
+    "build-data": "node scripts/ingest.mjs build",
+    "dev": "npx -y serve public -l 5173"
+  }
+}

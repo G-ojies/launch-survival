@@ -1,0 +1,13 @@
+.env
+.env*
+!.env.example
+node_modules/
+.cache/
+.vercel/
+PLAN.md
+NOTES.md
+SUBMISSION.md
+VIDEO.md
+DESIGN.md
+BRIEF.md
+*.log

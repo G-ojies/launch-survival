@@ -1,0 +1,13 @@
+.env
+.env*
+.cache/
+data/raw/
+PLAN.md
+NOTES.md
+SUBMISSION.md
+VIDEO.md
+DESIGN.md
+BRIEF.md
+test/
+docs/
+*.log
