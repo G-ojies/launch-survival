@@ -56,6 +56,13 @@
     <div class="share" data-for="curves"></div>
   </section>
 
+  <section aria-labelledby="h-bias" class="chart-block" data-chart="bias">
+    <div class="chart-head"><h2 id="h-bias">Why the sampling method matters</h2></div>
+    <p class="small">CoinGecko's pool index lists every new launchpad pool for about a week, then drops pools that died. If you pick old launches from that index, you mostly pick survivors. Here the same pump.fun ages are measured two ways: launches picked from Solana's own record of pump.fun create transactions, and launches picked from the index when they were already over 6 days old. We only use the first kind (and launches found in the index while young) everywhere else on this page.</p>
+    <div class="chart" id="chart-bias"></div>
+    <div class="share" data-for="bias"></div>
+  </section>
+
   <section aria-labelledby="h-bf" class="chart-block" data-chart="backfill">
     <div class="chart-head"><h2 id="h-bf">Backfilled: did they still trade on day 1, 7 and 30?</h2></div>
     <p class="small">For launches before we started watching, we cannot see past liquidity, only past trades. This chart uses hourly OHLCV volume of each token's launch pool and its AMM pool after migration. It is a different, weaker rule than the one above, so the two are never mixed.</p>

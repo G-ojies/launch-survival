@@ -253,3 +253,39 @@ export function attachTooltips(root) {
   });
   root.addEventListener('pointerleave', () => (tip.style.display = 'none'));
 }
+
+// Survivorship bias: pump.fun survival by age, sampled two ways.
+export function biasSvg(summary, key, theme, { width = 960 } = {}) {
+  const rows = summary.combos[key].bias || [];
+  const c2 = theme === THEMES.dark ? '#e76624' : '#f47230';
+  const rh = 46;
+  const m = { l: 120, r: 150, t: 44, b: 30 };
+  const H = m.t + Math.max(1, rows.length) * rh + m.b;
+  const iw = width - m.l - m.r;
+  const maxV = Math.max(0.01, ...rows.flatMap((r) => [r.chain.p, r.late.p]));
+  const niceMax = niceCeil(maxV * 1.1);
+  const X = (p) => m.l + (Math.min(p, niceMax) / niceMax) * iw;
+  let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Survivorship bias in pump.fun survival'>`;
+  s += `<rect width='${width}' height='${H}' fill='${theme.bg}'/>`;
+  s += `<rect x='${m.l}' y='12' width='12' height='12' rx='2' fill='${theme.accent}'/><text x='${m.l + 18}' y='22' font-size='12' fill='${theme.ink}'>Picked from Solana (every launch, unbiased)</text>`;
+  s += `<rect x='${m.l + 300}' y='12' width='12' height='12' rx='2' fill='${c2}'/><text x='${m.l + 318}' y='22' font-size='12' fill='${theme.ink}'>Picked from CoinGecko's live pool index when already a week+ old</text>`;
+  for (let i = 0; i <= 4; i++) {
+    const v = (niceMax * i) / 4;
+    s += `<line x1='${X(v)}' x2='${X(v)}' y1='${m.t}' y2='${H - m.b}' stroke='${theme.grid}'/>`;
+    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, 0)}</text>`;
+  }
+  if (!rows.length) s += `<text x='${m.l}' y='${m.t + 24}' font-size='12' fill='${theme.ink2}'>Not enough overlapping observations yet.</text>`;
+  rows.forEach((r, i) => {
+    const y = m.t + i * rh + 4;
+    const bh = (rh - 12) / 2;
+    s += `<text x='${m.l - 10}' y='${y + bh + 4}' font-size='12' text-anchor='end' fill='${theme.ink}'>${r.a} to ${r.b} days old</text>`;
+    const one = (rate, color, yy, label) => {
+      const tip = `${label}, ${r.a} to ${r.b} days old: ${rate.k} of ${rate.n} alive (${pct(rate.p)})`;
+      return `<g data-tip='${esc(tip)}'><title>${esc(tip)}</title><rect x='${m.l}' y='${yy}' width='${Math.max(1.5, X(rate.p) - m.l)}' height='${bh - 2}' rx='2' fill='${color}'/></g><text x='${X(rate.p) + 6}' y='${yy + bh - 5}' font-size='11' fill='${theme.ink}'>${pct(rate.p)} <tspan fill='${theme.ink2}'>(${rate.k}/${rate.n})</tspan></text>`;
+    };
+    s += one(r.chain, theme.accent, y, 'Picked from Solana');
+    s += one(r.late, c2, y + bh, 'Picked from the index late');
+  });
+  s += `</svg>`;
+  return s;
+}

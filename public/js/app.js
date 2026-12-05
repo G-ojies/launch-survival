@@ -1,4 +1,4 @@
-import { THEMES, curvesSvg, barsSvg, backfillSvg, cardSvg, downloadPng, attachTooltips, esc, pct, per1000 } from './charts.js';
+import { THEMES, curvesSvg, barsSvg, backfillSvg, biasSvg, cardSvg, downloadPng, attachTooltips, esc, pct, per1000 } from './charts.js';
 
 const $ = (s) => document.querySelector(s);
 const state = { S: null, key: null, age: 7, sort: { col: 'day', dir: -1 }, lp: '' };
@@ -105,6 +105,7 @@ function renderCharts() {
   $('#chart-bars').innerHTML = barsSvg(S, state.key, state.age, T);
   $('#chart-curves').innerHTML = curvesSvg(S, state.key, T, { width: 960, cols: 3 });
   $('#chart-backfill').innerHTML = backfillSvg(S, T);
+  $('#chart-bias').innerHTML = biasSvg(S, state.key, T);
   $('#card-preview').innerHTML = cardSvg(S, state.key, { week: weekLabel() });
   renderShare();
 }
@@ -123,7 +124,7 @@ function renderShare() {
     const q = new URLSearchParams({ chart, th: state.key });
     if (chart === 'bars') q.set('age', state.age);
     const src = `${origin}/embed.html?${q}`;
-    const h = chart === 'curves' ? 470 : chart === 'bars' ? 300 : 280;
+    const h = chart === 'curves' ? 520 : chart === 'bias' ? 360 : chart === 'bars' ? 300 : 280;
     const snippet = `<iframe src="${src}" width="960" height="${h}" style="border:0;max-width:100%" title="Launch Survival chart" loading="lazy"></iframe>`;
     el.innerHTML = `<details><summary>Share this chart</summary>
       <div class="share-body">
@@ -145,6 +146,7 @@ export function chartSvg(chart, T) {
   const S = state.S;
   if (chart === 'bars') return barsSvg(S, state.key, state.age, T);
   if (chart === 'curves') return curvesSvg(S, state.key, T);
+  if (chart === 'bias') return biasSvg(S, state.key, T);
   return backfillSvg(S, T);
 }
 
@@ -316,7 +318,7 @@ function renderMethod() {
     .map((l) => {
       const z = S.sampleSizes[l.id];
       const v = S.verification[l.id] || {};
-      return `<tr><td>${esc(l.name)}</td><td><code>${esc(l.id)}</code></td><td class="num">${z.tokens.toLocaleString('en-US')}</td><td class="num">${z.days}</td><td class="num">${z.backfilled.toLocaleString('en-US')}</td><td class="num">${v.match ?? 0} of ${v.checked ?? 0}</td></tr>`;
+      return `<tr><td>${esc(l.name)}</td><td><code>${esc(l.id)}</code></td><td class="num">${z.tokens.toLocaleString('en-US')}</td><td class="num">${z.days}</td><td class="num">${(z.chain || 0).toLocaleString('en-US')}</td><td class="num">${z.backfilled.toLocaleString('en-US')}</td><td class="num">${v.match ?? 0} of ${v.checked ?? 0}</td></tr>`;
     })
     .join('');
   const ex = Object.entries(S.verification)
@@ -325,21 +327,26 @@ function renderMethod() {
   const snaps = S.snapshots.map((s) => `<li>${fmtDate(s.at)}: ${s.tokens.toLocaleString('en-US')} tokens checked, ${s.missing.toLocaleString('en-US')} had no pool data</li>`).join('');
   $('#method').innerHTML = `
   <h3>How launches are sampled</h3>
-  <p>For each launchpad we ask the CoinGecko megafilter endpoint for pools on that launchpad's DEX, sorted by creation time, in 4-hour slices going back 36 days, and keep the 20 newest launches in each slice. Busy launchpads (pump.fun makes tens of thousands of tokens a day) are therefore sampled, about 120 launches a day. Quiet ones (Moonit, LetsBonk, Bags) are close to complete. The same rule applies every day, so launchpads are compared like for like. The launch time is the time CoinGecko records for the token's first (bonding curve) pool.</p>
+  <p>Two sources, both chosen so that dead launches are not left out:</p>
+  <ul>
+    <li><strong>CoinGecko megafilter, while launches are young.</strong> For each launchpad we ask the megafilter endpoint for pools on that launchpad's DEX, sorted by creation time, one time slice at a time, and keep the newest launches in each slice. We measured that the index holds close to every new pool for about a week (37 pump.fun pools a minute, the same rate we count on chain), so we only keep launches that were at most ${S.excludedLate.lateDays} days old when we found them. Busy launchpads are sampled; quiet ones (Moonit, LetsBonk, Bags) are close to complete.</li>
+    <li><strong>Solana itself, for older pump.fun launches.</strong> Every pump.fun create transaction passes the program's mint-authority account <code>TSLv…okM</code>, and no other instruction does, so its signature history is the list of pump.fun launches. For each day from 7 to 36 days ago we jump to six times of day, read the creates just before each, and open them to get the mint. ${(S.sampleSizes['pump-fun']?.chain || 0).toLocaleString('en-US')} pump.fun launches come from this.</li>
+  </ul>
+  <p>${S.excludedLate.total.toLocaleString('en-US')} launches we found in the index when they were already older than ${S.excludedLate.lateDays} days are kept out of every number on this page, except the "Why the sampling method matters" chart, which shows how much they would distort it. There is no equivalent onchain shortcut for the other launchpads yet, so their 30-day numbers fill in as our own daily snapshots age.</p>
   <h3>How a token is judged alive</h3>
   <p>Once a day we fetch every sampled token younger than 31 days with CoinGecko's multi-token endpoint and record its total liquidity across pools, the buys and sells in the last 24 hours on its top pools, and whether it has graduated from its bonding curve. "Alive at N days" uses the snapshot taken when the token was between N and N+1 days old. Survival at an age mixes different launch days: the 30-day number comes from tokens launched about a month ago, the 1-day number from yesterday's launches.</p>
   <h3>Observed versus backfilled</h3>
-  <p>Observed numbers use the liquidity rule and only exist once a snapshot catches the token at that age. Our first snapshot was taken on ${S.snapshots.length ? fmtDate(S.snapshots[0].at) : 'n/a'}, and it already caught older launches at their 7 and 30 day ages. Backfilled numbers cover a fixed sample of up to 30 launches per launchpad and day: we read hourly OHLCV for the launch pool and the AMM pool it migrated to, and count the token as active on day N if at least $${S.backfillMinVolume.toLocaleString('en-US')} traded in the 24 hours starting N days after launch. Past liquidity is not available, so backfilled numbers are shown separately and never mixed with observed ones.</p>
+  <p>Observed numbers use the liquidity rule and only exist once a snapshot catches the token at that age. Our first snapshot was taken on ${S.snapshots.length ? fmtDate(S.snapshots[0].at) : 'n/a'}. It already caught the onchain-sampled pump.fun launches at their 7 and 30 day ages; launches found young reach day 7 and day 30 in later snapshots. Backfilled numbers cover a fixed sample of up to 30 launches per launchpad and day: we read hourly OHLCV for the launch pool and the AMM pool it migrated to, and count the token as active on day N if at least $${S.backfillMinVolume.toLocaleString('en-US')} traded in the 24 hours starting N days after launch. Past liquidity is not available, so backfilled numbers are shown separately and never mixed with observed ones.</p>
   <h3>Migrations and dead pools</h3>
   <p>A token that graduates from a bonding curve to an AMM pool (for example pump.fun to PumpSwap) keeps its mint, and we judge the token, not the pool, so it counts once. A pool is treated as dead when its liquidity or its 24-hour trade count is under the threshold. Untouched bonding curves still show some liquidity on paper (the unsold tokens), which is why the rule also needs recent trades. Tokens for which CoinGecko returns no data at all are counted as dead.</p>
   <h3>Onchain checks</h3>
   <p>For a sample of tokens per launchpad we page back through the mint's transaction history on Solana mainnet to its first transaction and check which launchpad program it called (pump.fun <code>6EF8…F6P</code>, Raydium LaunchLab <code>LanM…uj</code> with the LetsBonk platform config for LetsBonk, Meteora DBC <code>dbci…aqN</code> for Meteora DBC and Bags, Moonit <code>Moon…rG</code>). The "Check a token" box runs the same check live.</p>
   <ul>${ex}</ul>
-  <div class="table-wrap"><table class="mini"><thead><tr><th>Launchpad</th><th>CoinGecko DEX id</th><th class="num">Sampled launches</th><th class="num">Launch days</th><th class="num">Backfilled</th><th class="num">Onchain match</th></tr></thead><tbody>${sizes}</tbody></table></div>
+  <div class="table-wrap"><table class="mini"><thead><tr><th>Launchpad</th><th>CoinGecko DEX id</th><th class="num">Sampled launches</th><th class="num">Launch days</th><th class="num">From Solana</th><th class="num">Backfilled</th><th class="num">Onchain match</th></tr></thead><tbody>${sizes}</tbody></table></div>
   <h3>Caveats</h3>
   <ul>
     <li>This is a sample, not a census. Intervals shown are 95% Wilson intervals for the sampled share.</li>
-    <li>Sampling takes the newest launches in each 4-hour slice, so for pump.fun the sample clusters in short bursts six times a day.</li>
+    <li>Sampling takes the newest launches in each time slice, so for busy launchpads the sample clusters in short bursts.</li>
     <li>CoinGecko liquidity for a bonding curve pool is its own estimate. Trades count buys and sells on the token's top pools only.</li>
     <li>Launchpads not listed here (or launches made directly on an AMM) are not covered.</li>
     <li>LetsBonk and other Raydium LaunchLab platforms are separated by CoinGecko's DEX label; Believe-style launches on Meteora DBC are grouped under Meteora DBC.</li>

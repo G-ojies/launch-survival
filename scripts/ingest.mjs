@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Ingest job. Usage:
-//   node scripts/ingest.mjs discover [--days 36] [--window 4]
+//   node scripts/ingest.mjs discover [--days 6] [--window 1] [--pages 1]
+//   node scripts/ingest.mjs discover-chain [--from 7] [--to 36] [--per-day 120]
 //   node scripts/ingest.mjs snapshot
 //   node scripts/ingest.mjs backfill [--per-cohort 30]
 //   node scripts/ingest.mjs verify [--per-lp 8]
@@ -19,6 +20,11 @@ import * as cg from '../lib/cg.js';
 import { LAUNCHPADS, BY_ID, agrees } from '../lib/launchpads.js';
 import { findCreation } from '../lib/rpc.js';
 import { buildSummary } from '../lib/summary.js';
+import { samplePumpLaunches } from '../lib/chainsample.js';
+import net from 'node:net';
+
+// Some networks here need a longer IPv4/IPv6 fallback window.
+net.setDefaultAutoSelectFamilyAttemptTimeout?.(3000);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = path.join(ROOT, 'data/raw');
@@ -86,7 +92,7 @@ async function discover(days, windowH, pages = 3) {
   const add = (pool, lp, src, w) => {
     const m = baseMint(pool);
     if (!m || tokens[m]) return;
-    tokens[m] = { lp, t: tsOf(pool.attributes.pool_created_at), p: pool.attributes.address, src, w };
+    tokens[m] = { lp, t: tsOf(pool.attributes.pool_created_at), p: pool.attributes.address, src, w, f: now };
     added++;
   };
   if (cg.mode() === 'pro') {
@@ -135,6 +141,36 @@ async function discover(days, windowH, pages = 3) {
   console.log(`discover: +${added} tokens, ${Object.keys(tokens).length} tracked`);
 }
 
+// ---- discover-chain --------------------------------------------------------
+// Unbiased pump.fun launches from Solana itself, for days older than the
+// window where CoinGecko's pool index is complete. `perDay` launches per day,
+// spread over 6 anchor times. The pool address is filled in by the snapshot.
+async function discoverChain(fromDay, toDay, perDay) {
+  const tokens = readJson(TOKENS_F, {});
+  let added = 0;
+  const anchors = 6;
+  const per = Math.ceil(perDay / anchors);
+  for (let d = fromDay; d <= toDay; d++) {
+    for (let a = 0; a < anchors; a++) {
+      // anchor times at fixed offsets inside the day (plus a stable jitter)
+      const ts = now - d * DAY - Math.floor((a * DAY) / anchors) - (hashNum(`${d}:${a}`) % 3600);
+      try {
+        const got = await samplePumpLaunches(ts, { count: per, stride: 3 });
+        for (const g of got) {
+          if (tokens[g.mint]) continue;
+          tokens[g.mint] = { lp: 'pump-fun', t: g.t, src: 'chain', sig: g.signature, f: now };
+          added++;
+        }
+      } catch (e) {
+        console.error('chain sample', d, a, e.message);
+      }
+    }
+    writeJson(TOKENS_F, tokens);
+    console.log(`  chain day -${d}: +${added} so far`);
+  }
+  console.log(`discover-chain: +${added} pump.fun launches from Solana`);
+}
+
 // ---- snapshot ------------------------------------------------------------
 // Current state of every tracked token that is at most 31 days old:
 // total reserve across its pools, buys + sells in the last 24h across its
@@ -167,7 +203,15 @@ async function snapshot() {
         }
         const lpd = a.launchpad_details || {};
         obs[a.address] = [round(Number(a.total_reserve_in_usd || 0)), tx, lpd.completed ? 1 : 0];
-        if (lpd.migrated_destination_pool_address && tokens[a.address]) tokens[a.address].mp = lpd.migrated_destination_pool_address;
+        const rec = tokens[a.address];
+        if (rec && lpd.migrated_destination_pool_address) rec.mp = lpd.migrated_destination_pool_address;
+        if (rec && !rec.p) {
+          // chain-sampled tokens: the launch pool is the top pool on the launchpad's DEX
+          const refs = tk.relationships?.top_pools?.data || [];
+          const onLp = refs.find((ref) => (r.included || []).find((p) => p.id === ref.id)?.relationships?.dex?.data?.id === rec.lp);
+          const first = onLp || refs[0];
+          if (first) rec.p = first.id.replace(/^solana_/, '');
+        }
       }
       for (const m of chunk) if (!seen.has(m)) obs[m] = null;
       done += chunk.length;
@@ -320,13 +364,14 @@ function logRun(name) {
 }
 
 const t0 = Date.now();
-if (cmd === 'discover') await discover(opt('days', 36), opt('window', 4), opt('pages', 3));
+if (cmd === 'discover-chain') await discoverChain(opt('from', 7), opt('to', 36), opt('per-day', 120));
+else if (cmd === 'discover') await discover(opt('days', 36), opt('window', 4), opt('pages', 3));
 else if (cmd === 'snapshot') await snapshot();
 else if (cmd === 'backfill') await backfill(opt('per-cohort', 30));
 else if (cmd === 'verify') await verify(opt('per-lp', 8));
 else if (cmd === 'build') build();
 else if (cmd === 'daily') {
-  await discover(opt('days', 1.5), 4, opt('pages', 3));
+  await discover(opt('days', 1.1), 1, opt('pages', 1));
   await snapshot();
   await backfill(opt('per-cohort', 30));
   await verify(opt('per-lp', 8));

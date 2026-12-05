@@ -160,3 +160,11 @@ test('binnedCurve counts each token once per bin', async () => {
   assert.equal(c[0].k, 1); // first snapshot in the bin wins
   assert.equal(c[1].n, 0);
 });
+
+test('late-found megafilter tokens are excluded, chain tokens never are', async () => {
+  const { isLate, LATE_DAYS } = await import('../lib/summary.js');
+  const t = 1_764_000_000;
+  assert.equal(isLate({ src: 'megafilter', t, f: t + (LATE_DAYS - 1) * DAY }), false);
+  assert.equal(isLate({ src: 'megafilter', t, f: t + (LATE_DAYS + 1) * DAY }), true);
+  assert.equal(isLate({ src: 'chain', t, f: t + 30 * DAY }), false);
+});

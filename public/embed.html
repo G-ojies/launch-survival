@@ -19,7 +19,7 @@
 <div id="chart"></div>
 <p id="foot"></p>
 <script type="module">
-import { THEMES, curvesSvg, barsSvg, backfillSvg, attachTooltips, esc } from '/js/charts.js';
+import { THEMES, curvesSvg, barsSvg, backfillSvg, biasSvg, attachTooltips, esc } from '/js/charts.js';
 const q = new URLSearchParams(location.search);
 const S = await (await fetch('/data/summary.json')).json();
 const key = S.combos[q.get('th')] ? q.get('th') : S.defaultTh;
@@ -27,10 +27,10 @@ const th = S.combos[key].th;
 const age = Number(q.get('age')) || 7;
 const chart = q.get('chart') || 'bars';
 const T = matchMedia('(prefers-color-scheme: dark)').matches ? THEMES.dark : THEMES.light;
-const titles = { bars: `Solana launches still alive at ${age} days, by launchpad`, curves: 'Survival by age, day 0 to 30, by launchpad', backfill: 'Backfilled: share still trading on day 1, 7 and 30' };
+const titles = { bars: `Solana launches still alive at ${age} days, by launchpad`, curves: 'Survival by age, day 0 to 30, by launchpad', backfill: 'Backfilled: share still trading on day 1, 7 and 30', bias: 'pump.fun survival by age, sampled two ways' };
 document.getElementById('title').textContent = titles[chart] || titles.bars;
 const el = document.getElementById('chart');
-el.innerHTML = chart === 'curves' ? curvesSvg(S, key, T) : chart === 'backfill' ? backfillSvg(S, T) : barsSvg(S, key, age, T);
+el.innerHTML = chart === 'bias' ? biasSvg(S, key, T) : chart === 'curves' ? curvesSvg(S, key, T) : chart === 'backfill' ? backfillSvg(S, T) : barsSvg(S, key, age, T);
 attachTooltips(el);
 document.getElementById('foot').innerHTML = `Alive = at least $${th.reserve.toLocaleString('en-US')} liquidity and ${th.trades}+ trades in 24h. Updated ${new Date(S.generatedAt * 1000).toISOString().slice(0, 10)}. <a href="/?th=${esc(key)}" target="_blank" rel="noopener">Launch Survival</a> &middot; <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>`;
 </script>
