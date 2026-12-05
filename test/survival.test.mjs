@@ -147,3 +147,16 @@ test('launchpad detection from creation tx accounts', () => {
   assert.equal(agrees('bags-fm', launchpadFromAccounts([PROGRAMS.dbc])), true);
   assert.equal(launchpadFromAccounts(['nothing']), null);
 });
+
+test('binnedCurve counts each token once per bin', async () => {
+  const { binnedCurve } = await import('../lib/survival.js');
+  const tok = { m: 'A', lp: 'pump-fun', t: T0 };
+  const snaps = [
+    { at: T0 + 3.2 * DAY, obs: { A: [9000, 50, 0] } },
+    { at: T0 + 4.2 * DAY, obs: { A: [10, 0, 0] } },
+  ];
+  const c = binnedCurve([tok], snaps, th, [[3, 5], [5, 7]]);
+  assert.equal(c[0].n, 1);
+  assert.equal(c[0].k, 1); // first snapshot in the bin wins
+  assert.equal(c[1].n, 0);
+});

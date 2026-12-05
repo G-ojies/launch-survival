@@ -37,8 +37,8 @@ export function curvesSvg(summary, key, theme, { width = 960, cols = 3 } = {}) {
   const lps = summary.launchpads;
   const rows = Math.ceil(lps.length / cols);
   const pw = width / cols;
-  const ph = 210;
-  const m = { l: 46, r: 14, t: 34, b: 30 };
+  const ph = 220;
+  const m = { l: 46, r: 14, t: 34, b: 40 };
   const W = width;
   const H = rows * ph + 8;
   let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}' width='${W}' height='${H}' ${FONT} role='img' aria-label='Survival curves by launchpad'>`;
@@ -59,21 +59,24 @@ export function curvesSvg(summary, key, theme, { width = 960, cols = 3 } = {}) {
       s += `<line x1='${X(0)}' x2='${X(30)}' y1='${y}' y2='${y}' stroke='${theme.grid}' stroke-width='1'/>`;
       s += `<text x='${X(0) - 6}' y='${y + 3.5}' font-size='10' text-anchor='end' fill='${theme.ink2}'>${g === 0.001 ? '≤0.1%' : pct(g, g < 0.01 ? 1 : 0)}</text>`;
     }
+    s += `<text x='${X(30)}' y='${y0 + ph - m.b + 28}' font-size='10' text-anchor='end' fill='${theme.ink2}'>days since launch</text>`;
     for (const d of [0, 1, 7, 14, 30]) {
-      s += `<text x='${X(d)}' y='${y0 + ph - m.b + 16}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${d === 0 ? 'day 0' : d}</text>`;
+      s += `<text x='${X(d)}' y='${y0 + ph - m.b + 16}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${d}</text>`;
     }
-    // CI band over points with enough data
+    // CI band and line over bins with enough data
+    const mid = (c) => (c.a + c.b) / 2;
     const good = curve.filter((c) => c.n >= MIN_N);
     if (good.length > 1) {
-      const up = good.map((c) => `${X(c.d + 0.5)},${Y(c.ci[1])}`);
-      const lo = good.map((c) => `${X(c.d + 0.5)},${Y(c.ci[0])}`).reverse();
+      const up = good.map((c) => `${X(mid(c))},${Y(c.ci[1])}`);
+      const lo = good.map((c) => `${X(mid(c))},${Y(c.ci[0])}`).reverse();
       s += `<polygon points='${[...up, ...lo].join(' ')}' fill='${theme.band}' stroke='none'/>`;
-      s += `<polyline points='${good.map((c) => `${X(c.d + 0.5)},${Y(c.p)}`).join(' ')}' fill='none' stroke='${theme.accent}' stroke-width='2' stroke-linejoin='round'/>`;
+      s += `<polyline points='${good.map((c) => `${X(mid(c))},${Y(c.p)}`).join(' ')}' fill='none' stroke='${theme.accent}' stroke-width='2' stroke-linejoin='round'/>`;
     }
     for (const c of curve) {
       const faint = c.n < MIN_N;
-      const tip = `${lp.name}, age ${c.d}-${c.d + 1} days: ${c.k} of ${c.n} alive (${pct(c.p)}), 95% CI ${pct(c.ci[0])} to ${pct(c.ci[1])}`;
-      s += `<circle cx='${X(c.d + 0.5)}' cy='${Y(c.p)}' r='${faint ? 2.5 : 3.5}' fill='${faint ? theme.bg : theme.accent}' stroke='${faint ? theme.muted : theme.bg}' stroke-width='${faint ? 1.2 : 1.5}' data-tip='${esc(tip)}'><title>${esc(tip)}</title></circle>`;
+      const tip = `${lp.name}, ${c.a} to ${c.b} days old: ${c.k} of ${c.n} alive (${pct(c.p)}), 95% CI ${pct(c.ci[0])} to ${pct(c.ci[1])}`;
+      s += `<g data-tip='${esc(tip)}'><title>${esc(tip)}</title><rect x='${X(c.a)}' y='${y0 + m.t}' width='${X(c.b) - X(c.a)}' height='${ih}' fill='transparent'/>`;
+      s += `<circle cx='${X(mid(c))}' cy='${Y(c.p)}' r='${faint ? 2.5 : 4}' fill='${faint ? theme.bg : theme.accent}' stroke='${faint ? theme.muted : theme.bg}' stroke-width='${faint ? 1.2 : 1.5}'/></g>`;
     }
     if (!curve.length) s += `<text x='${x0 + pw / 2}' y='${y0 + ph / 2}' font-size='12' text-anchor='middle' fill='${theme.ink2}'>No observations yet</text>`;
   });
@@ -86,15 +89,16 @@ export function barsSvg(summary, key, age, theme, { width = 960 } = {}) {
   const combo = summary.combos[key];
   const rows = summary.launchpads
     .map((lp) => ({ lp, r: combo.head[lp.id]?.obs?.[age] }))
-    .filter((x) => x.r && x.r.n)
+    .filter((x) => x.r && x.r.n >= MIN_N)
     .sort((a, b) => b.r.p - a.r.p);
+  const few = summary.launchpads.filter((lp) => !rows.some((x) => x.lp.id === lp.id)).map((lp) => lp.name);
   const rh = 34;
-  const m = { l: 190, r: 210, t: 30, b: 26 };
-  const H = m.t + rows.length * rh + m.b;
+  const m = { l: 190, r: 210, t: 30, b: 30 };
+  const H = m.t + rows.length * rh + m.b + (few.length ? 18 : 0);
   const iw = width - m.l - m.r;
-  const maxCi = Math.max(0.01, ...rows.map((x) => x.r.ci[1]));
-  const niceMax = niceCeil(maxCi);
-  const X = (p) => m.l + (p / niceMax) * iw;
+  const maxV = Math.max(0.01, ...rows.map((x) => Math.min(x.r.ci[1], x.r.p * 2 + 0.01)));
+  const niceMax = niceCeil(maxV);
+  const X = (p) => m.l + (Math.min(p, niceMax) / niceMax) * iw;
   let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Survival at ${age} days by launchpad'>`;
   s += `<rect width='${width}' height='${H}' fill='${theme.bg}'/>`;
   s += `<text x='${m.l}' y='18' font-size='12' fill='${theme.ink2}'>Share of launches with real liquidity at ${age} day${age > 1 ? 's' : ''} old (observed). Whisker = 95% interval.</text>`;
@@ -113,6 +117,7 @@ export function barsSvg(summary, key, age, theme, { width = 960 } = {}) {
     s += `<line x1='${X(r.ci[0])}' x2='${X(r.ci[1])}' y1='${y + bh / 2}' y2='${y + bh / 2}' stroke='${theme.ink}' stroke-width='1.5'/>`;
     s += `<text x='${width - m.r + 10}' y='${y + bh / 2 + 4}' font-size='12' fill='${theme.ink}'><tspan font-weight='600'>${per1000(r.p)} in 1,000</tspan><tspan fill='${theme.ink2}'>  (${r.k}/${r.n})</tspan></text>`;
   });
+  if (few.length) s += `<text x='${m.l}' y='${H - 4}' font-size='11' fill='${theme.ink2}'>Fewer than ${MIN_N} tokens observed at this age so far: ${esc(few.join(', '))}</text>`;
   s += `</svg>`;
   return s;
 }

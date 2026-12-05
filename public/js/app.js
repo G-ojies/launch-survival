@@ -69,7 +69,8 @@ function renderAll() {
 function renderCards() {
   const S = state.S;
   const c = S.combos[state.key];
-  const lps = [...S.launchpads].sort((a, b) => (c.head[b.id]?.obs[7]?.p ?? -1) - (c.head[a.id]?.obs[7]?.p ?? -1));
+  const score = (id) => { const r = c.head[id]?.obs[7]; return !r || !r.n ? -2 : r.n < 30 ? -1 + r.n / 1e6 : r.p; };
+  const lps = [...S.launchpads].sort((a, b) => score(b.id) - score(a.id));
   $('#cards').innerHTML = lps
     .map((lp) => {
       const h = c.head[lp.id];
