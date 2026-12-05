@@ -1,9 +1,7 @@
-# Daily ingest. Runs once the repo is on GitHub with a COINGECKO_API_KEY secret.
-# Commits new snapshots; a Vercel Git integration then redeploys the site.
+# Manual ingest. The daily snapshot currently runs on the maintainer's machine.
+# To run it here, add a COINGECKO_API_KEY secret and trigger this workflow.
 name: daily-ingest
 on:
-  schedule:
-    - cron: '20 20 * * *'
   workflow_dispatch: {}
 permissions:
   contents: write
