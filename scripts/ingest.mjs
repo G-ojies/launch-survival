@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 import * as cg from '../lib/cg.js';
 import { LAUNCHPADS, BY_ID, agrees } from '../lib/launchpads.js';
 import { findCreation } from '../lib/rpc.js';
-import { buildSummary } from '../lib/summary.js';
-import { samplePumpLaunches } from '../lib/chainsample.js';
+import { buildSummary, isLate } from '../lib/summary.js';
+import { samplePumpLaunches, mintCreatedIn } from '../lib/chainsample.js';
 import net from 'node:net';
 
 // Some networks here need a longer IPv4/IPv6 fallback window.
@@ -177,13 +177,60 @@ async function discoverChain(fromDay, toDay, perDay, parallelDays = 2) {
   console.log(`discover-chain: +${added} pump.fun launches from Solana`);
 }
 
+// ---- repair-chain ----------------------------------------------------------
+// Early chain samples took the first token balance in the create transaction
+// as the new mint, which is wrong when the create is bundled with a swap.
+// Re-read the create transaction and take the mint it initialised. Checks all
+// suspect entries (no "pump" suffix) plus `audit` random others.
+async function repairChain(audit) {
+  const tokens = readJson(TOKENS_F, {});
+  const chain = Object.entries(tokens).filter(([, v]) => v.src === 'chain' && !v.fixed);
+  const suspect = chain.filter(([m]) => !m.endsWith('pump'));
+  const others = chain.filter(([m]) => m.endsWith('pump')).sort((a, b) => hashNum(a[0]) - hashNum(b[0])).slice(0, audit);
+  let changed = 0;
+  let auditWrong = 0;
+  const todo = [...suspect, ...others];
+  for (let i = 0; i < todo.length; i += 6) {
+    await Promise.all(
+      todo.slice(i, i + 6).map(async ([m, v]) => {
+        try {
+          const got = await mintCreatedIn(v.sig);
+          if (!got) return;
+          if (got.mint !== m) {
+            if (m.endsWith('pump')) auditWrong++;
+            delete tokens[m];
+            changed++;
+          }
+          if (got.mint !== m) {
+            tokens[got.mint] = { ...v, t: got.t, fixed: 1 };
+            delete tokens[got.mint].p;
+            delete tokens[got.mint].mp;
+          } else tokens[m].fixed = 1;
+        } catch (e) {
+          console.error('repair', m, e.message);
+        }
+      })
+    );
+  }
+  writeJson(TOKENS_F, tokens);
+  console.log(`repair-chain: checked ${todo.length} (${suspect.length} suspect, ${others.length} audit), replaced ${changed}, audit errors ${auditWrong}`);
+}
+
 // ---- snapshot ------------------------------------------------------------
 // Current state of every tracked token that is at most 31 days old:
 // total reserve across its pools, buys + sells in the last 24h across its
 // top pools, and whether it left the bonding curve.
-async function snapshot() {
+async function snapshot({ onlyMissing = false } = {}) {
   const tokens = readJson(TOKENS_F, {});
-  const mints = Object.keys(tokens).filter((m) => now - tokens[m].t <= 31.5 * DAY);
+  let mints = Object.keys(tokens).filter((m) => now - tokens[m].t <= 31.5 * DAY);
+  const file = path.join(SNAP_DIR, `${hourStamp.replace(':', '')}.json.gz`);
+  const prev = fs.existsSync(file) ? JSON.parse(zlib.gunzipSync(fs.readFileSync(file))) : null;
+  if (onlyMissing) {
+    // Tokens added since the last snapshot (for example by repair-chain).
+    const files = fs.readdirSync(SNAP_DIR).filter((f) => f.endsWith('.json.gz')).sort();
+    const last = files.length ? JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(SNAP_DIR, files[files.length - 1])))) : { obs: {} };
+    mints = mints.filter((m) => !(m in last.obs) || !tokens[m].p);
+  }
   const obs = {};
   const chunks = [];
   for (let i = 0; i < mints.length; i += 30) chunks.push(mints.slice(i, i + 30));
@@ -223,8 +270,9 @@ async function snapshot() {
       done += chunk.length;
     })
   );
-  const file = path.join(SNAP_DIR, `${hourStamp.replace(':', '')}.json.gz`);
-  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify({ at: now, obs })));
+  // Same hour as an earlier run: merge, keeping that run's time stamp.
+  const out = prev ? { at: prev.at, obs: { ...prev.obs, ...obs } } : { at: now, obs };
+  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(out)));
   writeJson(TOKENS_F, tokens);
   console.log(`snapshot: ${done}/${mints.length} tokens -> ${path.relative(ROOT, file)}`);
 }
@@ -240,6 +288,8 @@ async function backfill(perCohort) {
   const byCohort = new Map();
   for (const [m, t] of Object.entries(tokens)) {
     if (now - t.t < 2 * DAY) continue; // day-1 window not closed yet
+    if (isLate(t)) continue; // survivor-biased find
+    if (!t.p && !t.sig) continue; // no launch pool known yet
     const k = `${t.lp}|${new Date(t.t * 1000).toISOString().slice(0, 10)}`;
     if (!byCohort.has(k)) byCohort.set(k, []);
     byCohort.get(k).push(m);
@@ -255,23 +305,46 @@ async function backfill(perCohort) {
       if (closed > prevClosed) todo.push(m);
     }
   }
-  console.log(`backfill: ${todo.length} tokens need OHLCV`);
+  // Chain-sampled pump.fun tokens that CoinGecko no longer lists a pool for:
+  // read the bonding curve address from the create transaction.
+  const needPool = todo.filter((m) => tokens[m].src === 'chain' && !tokens[m].cv);
+  for (let i = 0; i < needPool.length; i += 6) {
+    await Promise.all(
+      needPool.slice(i, i + 6).map(async (m) => {
+        try {
+          const got = await mintCreatedIn(tokens[m].sig);
+          if (got && got.mint === m && got.curve) tokens[m].cv = got.curve;
+        } catch (e) {
+          console.error('curve lookup', m, e.message);
+        }
+      })
+    );
+  }
+  if (needPool.length) writeJson(TOKENS_F, tokens);
+  for (let i = todo.length - 1; i >= 0; i--) if (!tokens[todo[i]].p && !tokens[todo[i]].cv) todo.splice(i, 1);
+  console.log(`backfill: ${todo.length} tokens need OHLCV (${needPool.length} curve lookups on Solana)`);
   let n = 0;
   await Promise.all(
     todo.map(async (m) => {
       const t = tokens[m];
       const end = Math.min(now, t.t + 31 * DAY + 3600);
       const limit = Math.min(1000, Math.ceil((end - t.t) / 3600) + 2);
-      const pools = [t.p, ...(t.mp && t.mp !== t.p ? [t.mp] : [])];
+      const pools = [...new Set([t.cv, t.p, t.mp].filter(Boolean))];
       const candles = [];
+      let failed = false;
       for (const p of pools) {
         try {
           const r = await cg.poolOhlcvHour(p, { beforeTs: end, limit }, { cacheKey: `ohlcv:${p}:${end - (end % 3600)}:${limit}` });
           for (const c of r?.data?.attributes?.ohlcv_list || []) candles.push(c);
         } catch (e) {
-          if (e.status !== 404) console.error('ohlcv', p, e.message);
+          // 404 = CoinGecko has no candles for this pool (no trades): that is data.
+          if (e.status !== 404) {
+            failed = true;
+            console.error('ohlcv', p, e.message);
+          }
         }
       }
+      if (failed) return; // try again next run rather than record zeros
       const rec = { pools: pools.length, at: now };
       for (const N of [1, 7, 30]) {
         const a = t.t + N * DAY;
@@ -372,14 +445,19 @@ function logRun(name) {
 }
 
 const t0 = Date.now();
-if (cmd === 'discover-chain') await discoverChain(opt('from', 7), opt('to', 36), opt('per-day', 120));
+if (cmd === 'repair-chain') await repairChain(opt('audit', 100));
+else if (cmd === 'discover-chain') await discoverChain(opt('from', 7), opt('to', 36), opt('per-day', 120));
 else if (cmd === 'discover') await discover(opt('days', 36), opt('window', 4), opt('pages', 3));
-else if (cmd === 'snapshot') await snapshot();
+else if (cmd === 'snapshot') await snapshot({ onlyMissing: args.includes('--only-missing') });
 else if (cmd === 'backfill') await backfill(opt('per-cohort', 30));
 else if (cmd === 'verify') await verify(opt('per-lp', 8));
 else if (cmd === 'build') build();
 else if (cmd === 'daily') {
-  await discover(opt('days', 1.1), 1, opt('pages', 1));
+  // Catch up on missed days: the megafilter index is complete for about a
+  // week, so up to 6 days can be recovered without bias.
+  const lastDiscover = readJson(RUNS_F, []).filter((r) => r.cmd === 'discover' || r.cmd === 'daily').map((r) => r.at).pop();
+  const gapDays = lastDiscover ? (now - lastDiscover) / DAY + 0.1 : 1.1;
+  await discover(opt('days', Math.min(6, Math.max(1.1, gapDays))), 1, opt('pages', 1));
   await snapshot();
   await backfill(opt('per-cohort', 30));
   await verify(opt('per-lp', 8));
