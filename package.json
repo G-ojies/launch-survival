@@ -8,6 +8,6 @@
     "test": "node --test test/",
     "ingest": "node scripts/ingest.mjs daily",
     "build-data": "node scripts/ingest.mjs build",
-    "dev": "npx -y serve public -l 5173"
+    "dev": "node scripts/dev.mjs 5173"
   }
 }

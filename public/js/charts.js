@@ -1,0 +1,250 @@
+// Hand-rolled SVG charts. Every function returns an SVG string with colors
+// resolved from `theme`, so the same SVG can be exported to PNG as is.
+
+export const THEMES = {
+  light: { bg: '#ffffff', panel: '#f6f6f3', ink: '#191919', ink2: '#5f5f5a', grid: '#e4e4de', accent: '#257de0', band: 'rgba(37,125,224,0.16)', muted: '#9a9a93', warn: '#c2410c' },
+  dark: { bg: '#161616', panel: '#1f1f1e', ink: '#efefef', ink2: '#a5a5a0', grid: '#33332f', accent: '#338ced', band: 'rgba(51,140,237,0.22)', muted: '#77776f', warn: '#f59e0b' },
+};
+const FONT = "font-family='Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif'";
+const MIN_N = 10; // points with fewer observations are drawn hollow and faint
+
+export function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+export function pct(p, d = 1) {
+  if (p === null || p === undefined) return 'n/a';
+  const v = p * 100;
+  if (v > 0 && v < 0.1) return '<0.1%';
+  return v.toFixed(d) + '%';
+}
+export function per1000(p) {
+  if (p === null || p === undefined) return 'n/a';
+  const v = p * 1000;
+  return v < 10 && v > 0 ? v.toFixed(1) : String(Math.round(v));
+}
+
+// Log scale for survival shares. Floor at 0.1%; zeros sit on the floor.
+const LOG_MIN = 0.001;
+function ylog(p, top, h) {
+  const v = Math.max(LOG_MIN, Math.min(1, p));
+  const t = (Math.log10(v) - Math.log10(LOG_MIN)) / (0 - Math.log10(LOG_MIN));
+  return top + h - t * h;
+}
+
+// Small multiples: one survival curve per launchpad, shared log y axis.
+export function curvesSvg(summary, key, theme, { width = 960, cols = 3 } = {}) {
+  const combo = summary.combos[key];
+  const lps = summary.launchpads;
+  const rows = Math.ceil(lps.length / cols);
+  const pw = width / cols;
+  const ph = 210;
+  const m = { l: 46, r: 14, t: 34, b: 30 };
+  const W = width;
+  const H = rows * ph + 8;
+  let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}' width='${W}' height='${H}' ${FONT} role='img' aria-label='Survival curves by launchpad'>`;
+  s += `<rect width='${W}' height='${H}' fill='${theme.bg}'/>`;
+  lps.forEach((lp, i) => {
+    const x0 = (i % cols) * pw;
+    const y0 = Math.floor(i / cols) * ph;
+    const iw = pw - m.l - m.r;
+    const ih = ph - m.t - m.b;
+    const X = (d) => x0 + m.l + (d / 30) * iw;
+    const Y = (p) => ylog(p, y0 + m.t, ih);
+    const curve = (combo.curves[lp.id] || []).filter((c) => c.n > 0);
+    const h7 = combo.head[lp.id]?.obs?.[7];
+    s += `<text x='${x0 + m.l}' y='${y0 + 18}' font-size='13' font-weight='600' fill='${theme.ink}'>${esc(lp.name)}</text>`;
+    if (h7 && h7.n) s += `<text x='${x0 + pw - m.r}' y='${y0 + 18}' font-size='11' text-anchor='end' fill='${theme.ink2}'>7d: ${pct(h7.p)} (n=${h7.n})</text>`;
+    for (const g of [1, 0.1, 0.01, 0.001]) {
+      const y = Y(g);
+      s += `<line x1='${X(0)}' x2='${X(30)}' y1='${y}' y2='${y}' stroke='${theme.grid}' stroke-width='1'/>`;
+      s += `<text x='${X(0) - 6}' y='${y + 3.5}' font-size='10' text-anchor='end' fill='${theme.ink2}'>${g === 0.001 ? '≤0.1%' : pct(g, g < 0.01 ? 1 : 0)}</text>`;
+    }
+    for (const d of [0, 1, 7, 14, 30]) {
+      s += `<text x='${X(d)}' y='${y0 + ph - m.b + 16}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${d === 0 ? 'day 0' : d}</text>`;
+    }
+    // CI band over points with enough data
+    const good = curve.filter((c) => c.n >= MIN_N);
+    if (good.length > 1) {
+      const up = good.map((c) => `${X(c.d + 0.5)},${Y(c.ci[1])}`);
+      const lo = good.map((c) => `${X(c.d + 0.5)},${Y(c.ci[0])}`).reverse();
+      s += `<polygon points='${[...up, ...lo].join(' ')}' fill='${theme.band}' stroke='none'/>`;
+      s += `<polyline points='${good.map((c) => `${X(c.d + 0.5)},${Y(c.p)}`).join(' ')}' fill='none' stroke='${theme.accent}' stroke-width='2' stroke-linejoin='round'/>`;
+    }
+    for (const c of curve) {
+      const faint = c.n < MIN_N;
+      const tip = `${lp.name}, age ${c.d}-${c.d + 1} days: ${c.k} of ${c.n} alive (${pct(c.p)}), 95% CI ${pct(c.ci[0])} to ${pct(c.ci[1])}`;
+      s += `<circle cx='${X(c.d + 0.5)}' cy='${Y(c.p)}' r='${faint ? 2.5 : 3.5}' fill='${faint ? theme.bg : theme.accent}' stroke='${faint ? theme.muted : theme.bg}' stroke-width='${faint ? 1.2 : 1.5}' data-tip='${esc(tip)}'><title>${esc(tip)}</title></circle>`;
+    }
+    if (!curve.length) s += `<text x='${x0 + pw / 2}' y='${y0 + ph / 2}' font-size='12' text-anchor='middle' fill='${theme.ink2}'>No observations yet</text>`;
+  });
+  s += `</svg>`;
+  return s;
+}
+
+// Horizontal bars: observed survival at one age, one row per launchpad.
+export function barsSvg(summary, key, age, theme, { width = 960 } = {}) {
+  const combo = summary.combos[key];
+  const rows = summary.launchpads
+    .map((lp) => ({ lp, r: combo.head[lp.id]?.obs?.[age] }))
+    .filter((x) => x.r && x.r.n)
+    .sort((a, b) => b.r.p - a.r.p);
+  const rh = 34;
+  const m = { l: 190, r: 210, t: 30, b: 26 };
+  const H = m.t + rows.length * rh + m.b;
+  const iw = width - m.l - m.r;
+  const maxCi = Math.max(0.01, ...rows.map((x) => x.r.ci[1]));
+  const niceMax = niceCeil(maxCi);
+  const X = (p) => m.l + (p / niceMax) * iw;
+  let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Survival at ${age} days by launchpad'>`;
+  s += `<rect width='${width}' height='${H}' fill='${theme.bg}'/>`;
+  s += `<text x='${m.l}' y='18' font-size='12' fill='${theme.ink2}'>Share of launches with real liquidity at ${age} day${age > 1 ? 's' : ''} old (observed). Whisker = 95% interval.</text>`;
+  for (let i = 0; i <= 4; i++) {
+    const v = (niceMax * i) / 4;
+    s += `<line x1='${X(v)}' x2='${X(v)}' y1='${m.t}' y2='${H - m.b}' stroke='${theme.grid}'/>`;
+    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, niceMax < 0.05 ? 1 : 0)}</text>`;
+  }
+  rows.forEach(({ lp, r }, i) => {
+    const y = m.t + i * rh + 6;
+    const bh = rh - 14;
+    const w = Math.max(0, X(r.p) - m.l);
+    const tip = `${lp.name}: ${r.k} of ${r.n} alive at ${age}d (${pct(r.p)}), 95% CI ${pct(r.ci[0])} to ${pct(r.ci[1])}`;
+    s += `<text x='${m.l - 10}' y='${y + bh / 2 + 4}' font-size='13' text-anchor='end' fill='${theme.ink}'>${esc(lp.name)}</text>`;
+    s += `<rect x='${m.l}' y='${y}' width='${w}' height='${bh}' rx='3' fill='${theme.accent}' data-tip='${esc(tip)}'><title>${esc(tip)}</title></rect>`;
+    s += `<line x1='${X(r.ci[0])}' x2='${X(r.ci[1])}' y1='${y + bh / 2}' y2='${y + bh / 2}' stroke='${theme.ink}' stroke-width='1.5'/>`;
+    s += `<text x='${width - m.r + 10}' y='${y + bh / 2 + 4}' font-size='12' fill='${theme.ink}'><tspan font-weight='600'>${per1000(r.p)} in 1,000</tspan><tspan fill='${theme.ink2}'>  (${r.k}/${r.n})</tspan></text>`;
+  });
+  s += `</svg>`;
+  return s;
+}
+
+function niceCeil(v) {
+  const steps = [0.005, 0.01, 0.02, 0.04, 0.05, 0.1, 0.2, 0.25, 0.4, 0.5, 0.75, 1];
+  return steps.find((x) => x >= v) || 1;
+}
+
+// Backfilled trading activity: dot plot, three ages per launchpad.
+export function backfillSvg(summary, theme, { width = 960 } = {}) {
+  const lps = summary.launchpads.filter((lp) => (summary.backfillCurves[lp.id] || []).some((c) => c.n));
+  const rh = 30;
+  const m = { l: 190, r: 40, t: 40, b: 26 };
+  const H = m.t + lps.length * rh + m.b;
+  const iw = width - m.l - m.r;
+  let maxV = 0.01;
+  for (const lp of lps) for (const c of summary.backfillCurves[lp.id]) if (c.n) maxV = Math.max(maxV, c.p);
+  const niceMax = niceCeil(maxV * 1.1);
+  const X = (p) => m.l + (p / niceMax) * iw;
+  const shapes = { 1: 'circle', 7: 'square', 30: 'diamond' };
+  let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Backfilled trading activity by age'>`;
+  s += `<rect width='${width}' height='${H}' fill='${theme.bg}'/>`;
+  // legend
+  let lx = m.l;
+  for (const N of [1, 7, 30]) {
+    s += marker(shapes[N], lx + 5, 20, theme.ink, theme.bg) + `<text x='${lx + 14}' y='24' font-size='12' fill='${theme.ink}'>day ${N}</text>`;
+    lx += 80;
+  }
+  s += `<text x='${lx + 10}' y='24' font-size='12' fill='${theme.ink2}'>share that traded at least $${summary.backfillMinVolume.toLocaleString('en-US')} in that 24h (backfilled from hourly OHLCV)</text>`;
+  for (let i = 0; i <= 4; i++) {
+    const v = (niceMax * i) / 4;
+    s += `<line x1='${X(v)}' x2='${X(v)}' y1='${m.t}' y2='${H - m.b}' stroke='${theme.grid}'/>`;
+    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, 0)}</text>`;
+  }
+  lps.forEach((lp, i) => {
+    const y = m.t + i * rh + rh / 2;
+    s += `<text x='${m.l - 10}' y='${y + 4}' font-size='13' text-anchor='end' fill='${theme.ink}'>${esc(lp.name)}</text>`;
+    s += `<line x1='${m.l}' x2='${width - m.r}' y1='${y}' y2='${y}' stroke='${theme.grid}' stroke-dasharray='2 3'/>`;
+    for (const c of summary.backfillCurves[lp.id]) {
+      if (!c.n) continue;
+      const tip = `${lp.name}, day ${c.d}: ${c.k} of ${c.n} traded at least $${summary.backfillMinVolume} (${pct(c.p)})`;
+      s += `<g data-tip='${esc(tip)}'><title>${esc(tip)}</title>${marker(shapes[c.d], X(c.p), y, c.n < MIN_N ? theme.muted : theme.accent, theme.bg)}</g>`;
+    }
+  });
+  s += `</svg>`;
+  return s;
+}
+function marker(shape, x, y, fill, ring) {
+  if (shape === 'square') return `<rect x='${x - 5}' y='${y - 5}' width='10' height='10' fill='${fill}' stroke='${ring}' stroke-width='1.5'/>`;
+  if (shape === 'diamond') return `<polygon points='${x},${y - 6.5} ${x + 6.5},${y} ${x},${y + 6.5} ${x - 6.5},${y}' fill='${fill}' stroke='${ring}' stroke-width='1.5'/>`;
+  return `<circle cx='${x}' cy='${y}' r='5.5' fill='${fill}' stroke='${ring}' stroke-width='1.5'/>`;
+}
+
+// 1200 x 675 card for X. Light theme always, so it reads the same everywhere.
+export function cardSvg(summary, key, { week } = {}) {
+  const t = THEMES.light;
+  const combo = summary.combos[key];
+  const W = 1200;
+  const H = 675;
+  const rows = summary.launchpads
+    .map((lp) => ({ lp, r7: combo.head[lp.id]?.obs?.[7], r1: combo.head[lp.id]?.obs?.[1] }))
+    .filter((x) => x.r7 && x.r7.n >= 30)
+    .sort((a, b) => b.r7.p - a.r7.p);
+  const maxP = niceCeil(Math.max(0.01, ...rows.map((x) => x.r7.p)) * 1.05);
+  let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}' width='${W}' height='${H}' ${FONT}>`;
+  s += `<rect width='${W}' height='${H}' fill='${t.bg}'/>`;
+  s += `<rect x='0' y='0' width='${W}' height='8' fill='${t.accent}'/>`;
+  s += `<text x='60' y='78' font-size='22' fill='${t.ink2}'>Launch Survival${week ? ' · week of ' + esc(week) : ''}</text>`;
+  s += `<text x='60' y='128' font-size='40' font-weight='700' fill='${t.ink}'>How many Solana launches still trade a week later?</text>`;
+  s += `<text x='60' y='166' font-size='20' fill='${t.ink2}'>Launches with at least $${combo.th.reserve.toLocaleString('en-US')} liquidity and ${combo.th.trades}+ trades in the last 24h, 7 days after launch</text>`;
+  const top = 210;
+  const rh = Math.min(62, (H - top - 90) / Math.max(1, rows.length));
+  const bx = 330;
+  const bw = 560;
+  rows.forEach(({ lp, r7 }, i) => {
+    const y = top + i * rh;
+    const w = Math.max(3, (r7.p / maxP) * bw);
+    s += `<text x='${bx - 18}' y='${y + rh / 2 + 8}' font-size='24' text-anchor='end' fill='${t.ink}'>${esc(lp.name)}</text>`;
+    s += `<rect x='${bx}' y='${y + 10}' width='${w}' height='${rh - 20}' rx='4' fill='${t.accent}'/>`;
+    s += `<text x='${bx + w + 14}' y='${y + rh / 2 + 9}' font-size='26' font-weight='700' fill='${t.ink}'>${per1000(r7.p)}<tspan font-size='18' font-weight='400' fill='${t.ink2}'> in 1,000  (n=${r7.n})</tspan></text>`;
+  });
+  if (!rows.length) s += `<text x='60' y='320' font-size='24' fill='${t.ink2}'>Not enough 7-day observations yet.</text>`;
+  s += `<text x='60' y='${H - 40}' font-size='17' fill='${t.ink2}'>Sampled launches, observed at 7 to 8 days old. Data by CoinGecko API. Launchpad checked on Solana for a sample.</text>`;
+  s += `</svg>`;
+  return s;
+}
+
+// SVG string -> PNG download (2x).
+export async function downloadPng(svg, filename, scale = 2) {
+  const m = svg.match(/viewBox='0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)'/);
+  const w = Number(m[1]);
+  const h = Number(m[2]);
+  const img = new Image();
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+  await new Promise((res, rej) => {
+    img.onload = res;
+    img.onerror = rej;
+    img.src = url;
+  });
+  const c = document.createElement('canvas');
+  c.width = w * scale;
+  c.height = h * scale;
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.drawImage(img, 0, 0, w, h);
+  URL.revokeObjectURL(url);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// One floating tooltip for every [data-tip] mark inside `root`.
+export function attachTooltips(root) {
+  let tip = document.getElementById('viz-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'viz-tip';
+    tip.setAttribute('role', 'tooltip');
+    document.body.appendChild(tip);
+  }
+  root.addEventListener('pointermove', (e) => {
+    const el = e.target.closest('[data-tip]');
+    if (!el) return (tip.style.display = 'none');
+    tip.textContent = el.getAttribute('data-tip');
+    tip.style.display = 'block';
+    const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+    tip.style.left = x + 'px';
+    tip.style.top = e.clientY + 14 + 'px';
+  });
+  root.addEventListener('pointerleave', () => (tip.style.display = 'none'));
+}

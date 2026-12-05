@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Survival: which Solana launchpads produce tokens that last</title>
+<meta name="description" content="Of the Solana tokens launched each day, by launchpad, how many still have real liquidity after 1, 7 and 30 days. Data by CoinGecko API.">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="kicker">Launch Survival</p>
+    <h1>Of the Solana tokens launched each day, how many still have real liquidity a day, a week and a month later?</h1>
+    <p class="lede">We sample launches from six launchpads, then check each token again every day. Every number below comes from CoinGecko onchain data, and the launchpad of a sample of tokens is checked on Solana itself.</p>
+    <p class="meta" id="meta">Loading data…</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="controls" aria-label="Definition of real liquidity">
+    <div>
+      <h2 class="h3">What counts as "real liquidity"</h2>
+      <p id="definition" class="definition"></p>
+    </div>
+    <div class="toggles">
+      <fieldset><legend>Liquidity across the token's pools, at least</legend><div class="seg" id="reserve-seg"></div></fieldset>
+      <fieldset><legend>Trades (buys + sells) in the last 24h, at least</legend><div class="seg" id="trades-seg"></div></fieldset>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-head">
+    <h2 id="h-head">Headline: still alive 7 days after launch</h2>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section aria-labelledby="h-note" class="note">
+    <h2 id="h-note">What this means this week</h2>
+    <ul id="note"></ul>
+    <p class="small">These sentences are filled in from the computed numbers by fixed templates. Nothing is written by an AI model.</p>
+  </section>
+
+  <section aria-labelledby="h-bars" class="chart-block" data-chart="bars">
+    <div class="chart-head">
+      <h2 id="h-bars">Survival at <span id="bars-age-label">7 days</span>, by launchpad</h2>
+      <div class="seg small-seg" id="age-seg"></div>
+    </div>
+    <div class="chart" id="chart-bars"></div>
+    <div class="share" data-for="bars"></div>
+  </section>
+
+  <section aria-labelledby="h-curves" class="chart-block" data-chart="curves">
+    <div class="chart-head"><h2 id="h-curves">Survival by age, day 0 to 30</h2></div>
+    <p class="small">Each point is the share of tokens seen at that age (a one-day window) that had real liquidity. Log scale. Shaded band: 95% interval. Hollow points have fewer than 10 tokens.</p>
+    <div class="chart" id="chart-curves"></div>
+    <div class="share" data-for="curves"></div>
+  </section>
+
+  <section aria-labelledby="h-bf" class="chart-block" data-chart="backfill">
+    <div class="chart-head"><h2 id="h-bf">Backfilled: did they still trade on day 1, 7 and 30?</h2></div>
+    <p class="small">For launches before we started watching, we cannot see past liquidity, only past trades. This chart uses hourly OHLCV volume of each token's launch pool and its AMM pool after migration. It is a different, weaker rule than the one above, so the two are never mixed.</p>
+    <div class="chart" id="chart-backfill"></div>
+    <div class="share" data-for="backfill"></div>
+  </section>
+
+  <section aria-labelledby="h-card" class="card-block">
+    <h2 id="h-card">Weekly card</h2>
+    <p class="small">A 1200 x 675 image sized for X, built from the numbers above.</p>
+    <div id="card-preview" class="card-preview"></div>
+    <button class="btn" id="card-dl">Download weekly card (PNG)</button>
+  </section>
+
+  <section aria-labelledby="h-coh">
+    <h2 id="h-coh">Cohort leaderboard</h2>
+    <p class="small">One row per launchpad and UTC launch day. "Observed" uses the liquidity rule above. Grey numbers in brackets are backfilled trade activity. Click a column to sort.</p>
+    <div class="filters"><label>Launchpad <select id="coh-lp"><option value="">All</option></select></label></div>
+    <div class="table-wrap"><table id="cohorts"></table></div>
+  </section>
+
+  <section aria-labelledby="h-check" class="tools">
+    <div>
+      <h2 id="h-check">Check a token</h2>
+      <p class="small">Paste a Solana mint address. We read the mint account on chain, find the transaction that created it and the launchpad program it called, then get current liquidity from CoinGecko.</p>
+      <form id="check-form" class="row"><input id="check-mint" placeholder="Mint address, e.g. …pump" autocomplete="off" spellcheck="false"><button class="btn">Check</button></form>
+      <div id="check-out" class="out" aria-live="polite"></div>
+    </div>
+    <div>
+      <h2>Your wallet's survivors</h2>
+      <p class="small">Connect a Solana wallet (read only, nothing to sign) or paste an address. We list its token balances from Solana RPC and check up to 60 against the liquidity rule.</p>
+      <div class="row"><button class="btn" id="wallet-connect">Connect wallet</button><input id="wallet-addr" placeholder="or paste a wallet address" spellcheck="false"><button class="btn ghost" id="wallet-go">Check</button></div>
+      <div id="wallet-out" class="out" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-method" class="method">
+    <h2 id="h-method">Methodology</h2>
+    <div id="method"></div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>. Onchain checks via Solana mainnet RPC. Built from 1 Dec 2026 for the Long Tail hackathon.</p>
+</footer>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

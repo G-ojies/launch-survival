@@ -77,10 +77,10 @@ function baseMint(pool) {
 
 // ---- discover ------------------------------------------------------------
 // For each launchpad and each `window`-hour slice of the last `days` days,
-// take the 20 newest launchpad pools created in that slice (megafilter,
+// take the newest launchpad pools created in that slice (up to `pages` x 20) (megafilter,
 // sorted by pool creation time). With no pro key, fall back to the 10 pages
 // of /new_pools (the last few minutes of launches, all launchpads).
-async function discover(days, windowH) {
+async function discover(days, windowH, pages = 3) {
   const tokens = readJson(TOKENS_F, {});
   let added = 0;
   const add = (pool, lp, src, w) => {
@@ -103,15 +103,21 @@ async function discover(days, windowH) {
         };
         const wStart = new Date((now - (k + 1) * windowH * 3600) * 1000).toISOString().slice(0, 13);
         jobs.push(
-          cg
-            .megafilter(params, { cacheKey: `mf:${hourStamp}:${lp.id}:${k}:${windowH}` })
-            .then((r) => {
-              for (const pool of r.data || []) {
+          (async () => {
+            // Page 1 always; more pages only while pages come back full.
+            for (let page = 1; page <= pages; page++) {
+              const r = await cg.megafilter(
+                { ...params, page: String(page) },
+                { cacheKey: page === 1 ? `mf:${hourStamp}:${lp.id}:${k}:${windowH}` : `mf:${hourStamp}:${lp.id}:${k}:${windowH}:p${page}` }
+              );
+              const data = r.data || [];
+              for (const pool of data) {
                 const dex = pool.relationships?.dex?.data?.id;
                 if (dex === lp.id) add(pool, lp.id, 'megafilter', wStart);
               }
-            })
-            .catch((e) => console.error('megafilter', lp.id, k, e.message))
+              if (data.length < 20) break;
+            }
+          })().catch((e) => console.error('megafilter', lp.id, k, e.message))
         );
       }
     }
@@ -314,13 +320,13 @@ function logRun(name) {
 }
 
 const t0 = Date.now();
-if (cmd === 'discover') await discover(opt('days', 36), opt('window', 4));
+if (cmd === 'discover') await discover(opt('days', 36), opt('window', 4), opt('pages', 3));
 else if (cmd === 'snapshot') await snapshot();
 else if (cmd === 'backfill') await backfill(opt('per-cohort', 30));
 else if (cmd === 'verify') await verify(opt('per-lp', 8));
 else if (cmd === 'build') build();
 else if (cmd === 'daily') {
-  await discover(opt('days', 1.5), 4);
+  await discover(opt('days', 1.5), 4, opt('pages', 3));
   await snapshot();
   await backfill(opt('per-cohort', 30));
   await verify(opt('per-lp', 8));
