@@ -178,30 +178,43 @@ export function cardSvg(summary, key, { week } = {}) {
   const combo = summary.combos[key];
   const W = 1200;
   const H = 675;
+  const MIN = 30;
+  const ok = (r) => r && r.n >= MIN;
   const rows = summary.launchpads
-    .map((lp) => ({ lp, r7: combo.head[lp.id]?.obs?.[7], r1: combo.head[lp.id]?.obs?.[1] }))
-    .filter((x) => x.r7 && x.r7.n >= 30)
-    .sort((a, b) => b.r7.p - a.r7.p);
-  const maxP = niceCeil(Math.max(0.01, ...rows.map((x) => x.r7.p)) * 1.05);
+    .map((lp) => ({ lp, r1: combo.head[lp.id]?.obs?.[1], r7: combo.head[lp.id]?.obs?.[7] }))
+    .filter((x) => ok(x.r1) || ok(x.r7))
+    .sort((a, b) => (ok(b.r7) ? b.r7.p + 1 : b.r1.p) - (ok(a.r7) ? a.r7.p + 1 : a.r1.p));
+  const vals = rows.flatMap((x) => [x.r1, x.r7]).filter(ok).map((r) => r.p);
+  const maxP = niceCeil(Math.max(0.01, ...vals) * 1.05);
   let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}' width='${W}' height='${H}' ${FONT}>`;
   s += `<rect width='${W}' height='${H}' fill='${t.bg}'/>`;
   s += `<rect x='0' y='0' width='${W}' height='8' fill='${t.accent}'/>`;
-  s += `<text x='60' y='78' font-size='22' fill='${t.ink2}'>Launch Survival${week ? ' · week of ' + esc(week) : ''}</text>`;
-  s += `<text x='60' y='128' font-size='40' font-weight='700' fill='${t.ink}'>How many Solana launches still trade a week later?</text>`;
-  s += `<text x='60' y='166' font-size='20' fill='${t.ink2}'>Launches with at least $${combo.th.reserve.toLocaleString('en-US')} liquidity and ${combo.th.trades}+ trades in the last 24h, 7 days after launch</text>`;
+  s += `<text x='60' y='70' font-size='20' fill='${t.ink2}'>Launch Survival${week ? ' · week of ' + esc(week) : ''}</text>`;
+  s += `<text x='60' y='118' font-size='38' font-weight='700' fill='${t.ink}'>How many Solana launches still have real liquidity?</text>`;
+  s += `<text x='60' y='154' font-size='19' fill='${t.ink2}'>Per 1,000 launches. Alive = at least $${combo.th.reserve.toLocaleString('en-US')} liquidity and ${combo.th.trades}+ trades in the last 24h.</text>`;
   const top = 210;
-  const rh = Math.min(62, (H - top - 90) / Math.max(1, rows.length));
-  const bx = 330;
-  const bw = 560;
-  rows.forEach(({ lp, r7 }, i) => {
+  const colX = [340, 780];
+  const bw = 170;
+  s += `<text x='${colX[0]}' y='${top - 10}' font-size='18' font-weight='600' fill='${t.ink}'>After 1 day</text>`;
+  s += `<text x='${colX[1]}' y='${top - 10}' font-size='18' font-weight='600' fill='${t.ink}'>After 7 days</text>`;
+  const rh = Math.min(64, (H - top - 80) / Math.max(1, rows.length));
+  rows.forEach(({ lp, r1, r7 }, i) => {
     const y = top + i * rh;
-    const w = Math.max(3, (r7.p / maxP) * bw);
-    s += `<text x='${bx - 18}' y='${y + rh / 2 + 8}' font-size='24' text-anchor='end' fill='${t.ink}'>${esc(lp.name)}</text>`;
-    s += `<rect x='${bx}' y='${y + 10}' width='${w}' height='${rh - 20}' rx='4' fill='${t.accent}'/>`;
-    s += `<text x='${bx + w + 14}' y='${y + rh / 2 + 9}' font-size='26' font-weight='700' fill='${t.ink}'>${per1000(r7.p)}<tspan font-size='18' font-weight='400' fill='${t.ink2}'> in 1,000  (n=${r7.n})</tspan></text>`;
+    s += `<line x1='60' x2='${W - 60}' y1='${y}' y2='${y}' stroke='${t.grid}'/>`;
+    s += `<text x='${colX[0] - 24}' y='${y + rh / 2 + 8}' font-size='23' text-anchor='end' fill='${t.ink}'>${esc(lp.name.replace(' (other)', ''))}</text>`;
+    [r1, r7].forEach((r, j) => {
+      const x = colX[j];
+      if (!ok(r)) {
+        s += `<text x='${x}' y='${y + rh / 2 + 7}' font-size='17' fill='${t.muted}'>${r && r.n ? `too few yet (n=${r.n})` : 'not observed yet'}</text>`;
+        return;
+      }
+      const w = Math.max(3, (r.p / maxP) * bw);
+      s += `<rect x='${x}' y='${y + 14}' width='${w}' height='${rh - 28}' rx='4' fill='${t.accent}'/>`;
+      s += `<text x='${x + w + 12}' y='${y + rh / 2 + 9}' font-size='25' font-weight='700' fill='${t.ink}'>${per1000(r.p)}<tspan font-size='15' font-weight='400' fill='${t.ink2}'>  n=${r.n}</tspan></text>`;
+    });
   });
-  if (!rows.length) s += `<text x='60' y='320' font-size='24' fill='${t.ink2}'>Not enough 7-day observations yet.</text>`;
-  s += `<text x='60' y='${H - 40}' font-size='17' fill='${t.ink2}'>Sampled launches, observed at 7 to 8 days old. Data by CoinGecko API. Launchpad checked on Solana for a sample.</text>`;
+  if (!rows.length) s += `<text x='60' y='320' font-size='24' fill='${t.ink2}'>Not enough observations yet.</text>`;
+  s += `<text x='60' y='${H - 34}' font-size='16' fill='${t.ink2}'>Sampled launches from CoinGecko onchain data, plus pump.fun creates read from Solana. Data by CoinGecko API.</text>`;
   s += `</svg>`;
   return s;
 }

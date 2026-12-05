@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   const out = { mint, fetchedAt: new Date().toISOString() };
   const [onchain, creation, cg] = await Promise.allSettled([
     getMint(mint),
-    findCreation(mint, { maxPages: 2 }),
+    findCreation(mint, { maxPages: 6 }),
     tokensMulti([mint], { ttlMs: 60_000 }),
   ]);
   out.onchain = onchain.status === 'fulfilled' ? onchain.value : { error: String(onchain.reason?.message || onchain.reason) };

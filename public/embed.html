@@ -27,7 +27,7 @@ const th = S.combos[key].th;
 const age = Number(q.get('age')) || 7;
 const chart = q.get('chart') || 'bars';
 const T = matchMedia('(prefers-color-scheme: dark)').matches ? THEMES.dark : THEMES.light;
-const titles = { bars: `Solana launches still alive at ${age} days, by launchpad`, curves: 'Survival by age, day 0 to 30, by launchpad', backfill: 'Backfilled: share still trading on day 1, 7 and 30', bias: 'pump.fun survival by age, sampled two ways' };
+const titles = { bars: `Solana launches still alive at ${age} day${age > 1 ? "s" : ""}, by launchpad`, curves: 'Survival by age, day 0 to 30, by launchpad', backfill: 'Backfilled: share still trading on day 1, 7 and 30', bias: 'pump.fun survival by age, sampled two ways' };
 document.getElementById('title').textContent = titles[chart] || titles.bars;
 const el = document.getElementById('chart');
 el.innerHTML = chart === 'bias' ? biasSvg(S, key, T) : chart === 'curves' ? curvesSvg(S, key, T) : chart === 'backfill' ? backfillSvg(S, T) : barsSvg(S, key, age, T);

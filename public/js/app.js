@@ -267,7 +267,7 @@ function renderCheck(r) {
   else lines.push('<p class="warn">No account found on Solana mainnet for that address.</p>');
   if (c && c.signature)
     lines.push(`<p>Created ${c.blockTime ? fmtDate(c.blockTime) : ''} in <a href="https://solscan.io/tx/${esc(c.signature)}" target="_blank" rel="noopener">${esc(short(c.signature))}</a>, which called <strong>${c.launchpad ? esc(c.launchpad.family) : 'no launchpad program we track'}</strong>${c.launchpad ? ` (<code>${esc(short(c.launchpad.program))}</code>)` : ''}.</p>`);
-  else if (c && c.tooManyTxs) lines.push('<p class="small">Too many transactions to reach the creation transaction with a public RPC (we stop after 2,000).</p>');
+  else if (c && c.tooManyTxs) lines.push('<p class="small">Too many transactions to reach the creation transaction with a public RPC (we stop after 6,000).</p>');
   else if (c && c.error) lines.push(`<p class="warn">Creation lookup failed: ${esc(c.error)}</p>`);
   if (s && s.topPools && s.topPools.length)
     lines.push(`<table class="mini"><thead><tr><th>Pool</th><th>DEX</th><th class="num">Liquidity</th><th class="num">Trades 24h</th></tr></thead><tbody>${s.topPools
