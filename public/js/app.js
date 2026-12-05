@@ -21,6 +21,18 @@ async function main() {
   fillLpFilter();
   dark.addEventListener('change', renderCharts);
   for (const el of document.querySelectorAll('.chart')) attachTooltips(el);
+  // Deep links: ?mint=<address> runs the token check, ?owner=<address> the wallet check.
+  if (params.get('mint')) {
+    $('#check-mint').value = params.get('mint');
+    $('#check-form').requestSubmit();
+    $('#h-check').scrollIntoView();
+  } else if (params.get('owner')) {
+    $('#wallet-addr').value = params.get('owner');
+    checkWallet(params.get('owner'));
+    $('#h-check').scrollIntoView();
+  } else if (location.hash) {
+    document.querySelector(location.hash)?.scrollIntoView();
+  }
 }
 
 function th() {

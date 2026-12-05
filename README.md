@@ -31,13 +31,18 @@ Built from 1 Dec 2026 for the Long Tail hackathon.
 
 ## How it works
 
-1. `scripts/ingest.mjs discover` samples launches. For each launchpad it calls the CoinGecko megafilter endpoint with that launchpad's DEX id, sorted by pool creation time, in 4-hour slices, and keeps the newest launches in each slice (up to 60). Busy launchpads are sampled; quiet ones are close to complete.
-2. `snapshot` checks every sampled token younger than 31 days with the multi-token endpoint: total liquidity, buys + sells in 24h on its top pools, and whether it graduated from its bonding curve. A token that migrated to an AMM pool is the same token.
-3. `backfill` reads hourly OHLCV of the launch pool (and the pool it migrated to) for up to 30 tokens per launchpad and launch day, and records the USD volume in the 24 hours starting 1, 7 and 30 days after launch.
-4. `verify` checks a sample per launchpad on Solana: it pages back through the mint's transactions to the first one and checks which launchpad program it called.
-5. `build` computes everything in `lib/survival.js` (unit tested) and writes `public/data/summary.json`, which the static page loads.
+1. `scripts/ingest.mjs discover` samples young launches. For each launchpad it calls the CoinGecko megafilter endpoint with that launchpad's DEX id, sorted by pool creation time, one time slice at a time, and keeps the newest launches in each slice. Busy launchpads are sampled; quiet ones are close to complete.
+2. `discover-chain` samples older pump.fun launches from Solana itself. Every pump.fun create transaction passes the program's mint-authority account (`TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM`) and no other instruction does, so that account's signature history is the list of launches. For each past day it jumps to six times of day (`getBlock` for a cursor signature), reads the creates before it (`getSignaturesForAddress`), and opens them (`getTransaction`) to get the mint.
+3. `snapshot` checks every sampled token younger than 31 days with the multi-token endpoint: total liquidity, buys + sells in 24h on its top pools, and whether it graduated from its bonding curve. A token that migrated to an AMM pool is the same token.
+4. `backfill` reads hourly OHLCV of the launch pool (and the pool it migrated to) for up to 30 tokens per launchpad and launch day, and records the USD volume in the 24 hours starting 1, 7 and 30 days after launch.
+5. `verify` checks a sample per launchpad on Solana: it pages back through the mint's transactions to the first one and checks which launchpad program it called.
+6. `build` computes everything in `lib/survival.js` (unit tested) and writes `public/data/summary.json`, which the static page loads.
 
-"Alive at N days" uses the snapshot taken when the token was between N and N+1 days old. Each daily snapshot catches every cohort at its current age, so the very first snapshot already gives 1, 7 and 30 day numbers for older cohorts. Every later day adds one more observation per age.
+### Why two sources
+
+We measured that CoinGecko's megafilter index holds close to every new launchpad pool for about a week (around 37 pump.fun pools a minute, the same rate we count on chain), then drops pools that died: an hour of pump.fun launches from 20 days ago returns about 15 pools instead of about 2,000. Sampling old launches from the index would mostly pick survivors. So we only keep megafilter launches found when at most 6 days old, and use the onchain sample for older pump.fun launches. The page shows the size of the bias in its own chart.
+
+"Alive at N days" uses the snapshot taken when the token was between N and N+1 days old. Each daily snapshot catches every cohort at its current age. The first snapshot (5 Dec 2026) already gives 7 and 30 day numbers for the onchain pump.fun sample; launches found young reach day 7 and day 30 in later snapshots, so other launchpads fill in over time.
 
 Raw data is committed in `data/raw/` (tokens, gzipped daily snapshots, backfill, onchain checks, a run log with API call counts), so every number on the page can be traced back to a fetch.
 
@@ -74,6 +79,7 @@ Every page that shows CoinGecko data links "Data by CoinGecko API" to https://ww
 
 ## How Solana is used
 
+- **Unbiased pump.fun sample from chain.** See step 2 above: `getBlock`, `getSignaturesForAddress` on the pump.fun mint-authority account, `getTransaction`.
 - **Launchpad checked on chain.** For a sample per launchpad, `lib/rpc.js` calls `getSignaturesForAddress` on the mint back to its first transaction, then `getTransaction`, and checks which launchpad program it invoked: pump.fun `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`, Raydium LaunchLab `LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj` (LetsBonk is told apart by its platform config account `FfYek5vEz23cMkWsdJwG2oa6EphsvXSHrGpdALN4g6W1`), Meteora DBC `dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN` (Meteora DBC and Bags), Moonit `MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG`. Results and example signatures are on the page.
 - **Check a token** (`/api/check`) reads the mint account with `getAccountInfo` (token program, supply, decimals, mint and freeze authority) and runs the creation check live.
 - **Wallet survivors** (`/api/wallet`) lists balances with `getTokenAccountsByOwner` for both SPL Token and Token-2022, then checks them against the liquidity rule. Connecting a wallet only reads the public key; nothing is signed.
@@ -83,7 +89,8 @@ Mainnet reads use `SOLANA_RPC_URL` or the public `https://api.mainnet-beta.solan
 ## Limits and caveats
 
 - It is a sample, not a census. Intervals are 95% Wilson intervals.
-- For busy launchpads the sample is the newest launches in each 4-hour slice, so it clusters in short bursts.
+- For busy launchpads the sample is the newest launches in each time slice, so it clusters in short bursts.
+- Before 5 Dec 2026 only pump.fun has an onchain sample. Other launchpads get 7 and 30 day numbers as our daily snapshots age.
 - Liquidity is CoinGecko's figure. An untouched bonding curve still shows some liquidity on paper, which is why the rule also needs recent trades.
 - Backfill can only see trades, not past liquidity.
 - Launches made directly on an AMM, and launchpads with no launches in CoinGecko's data, are not covered.

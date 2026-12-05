@@ -145,29 +145,35 @@ async function discover(days, windowH, pages = 3) {
 // Unbiased pump.fun launches from Solana itself, for days older than the
 // window where CoinGecko's pool index is complete. `perDay` launches per day,
 // spread over 6 anchor times. The pool address is filled in by the snapshot.
-async function discoverChain(fromDay, toDay, perDay) {
+async function discoverChain(fromDay, toDay, perDay, parallelDays = 2) {
   const tokens = readJson(TOKENS_F, {});
   let added = 0;
   const anchors = 6;
   const per = Math.ceil(perDay / anchors);
-  for (let d = fromDay; d <= toDay; d++) {
-    for (let a = 0; a < anchors; a++) {
-      // anchor times at fixed offsets inside the day (plus a stable jitter)
-      const ts = now - d * DAY - Math.floor((a * DAY) / anchors) - (hashNum(`${d}:${a}`) % 3600);
-      try {
-        const got = await samplePumpLaunches(ts, { count: per, stride: 3 });
-        for (const g of got) {
-          if (tokens[g.mint]) continue;
-          tokens[g.mint] = { lp: 'pump-fun', t: g.t, src: 'chain', sig: g.signature, f: now };
-          added++;
+  const have = (d) => Object.values(tokens).filter((t) => t.src === 'chain' && Math.floor((now - t.t) / DAY) === d).length;
+  const days = [];
+  for (let d = fromDay; d <= toDay; d++) if (have(d) < perDay * 0.8) days.push(d);
+  const runDay = async (d) => {
+    // six anchor times inside the day (plus a stable jitter), fetched in parallel
+    await Promise.all(
+      Array.from({ length: anchors }, async (_, a) => {
+        const ts = now - d * DAY - Math.floor((a * DAY) / anchors) - (hashNum(`${d}:${a}`) % 3600);
+        try {
+          const got = await samplePumpLaunches(ts, { count: per, stride: 3 });
+          for (const g of got) {
+            if (tokens[g.mint]) continue;
+            tokens[g.mint] = { lp: 'pump-fun', t: g.t, src: 'chain', sig: g.signature, f: now };
+            added++;
+          }
+        } catch (e) {
+          console.error('chain sample', d, a, e.message);
         }
-      } catch (e) {
-        console.error('chain sample', d, a, e.message);
-      }
-    }
+      })
+    );
     writeJson(TOKENS_F, tokens);
     console.log(`  chain day -${d}: +${added} so far`);
-  }
+  };
+  for (let i = 0; i < days.length; i += parallelDays) await Promise.all(days.slice(i, i + parallelDays).map(runDay));
   console.log(`discover-chain: +${added} pump.fun launches from Solana`);
 }
 
@@ -302,11 +308,11 @@ async function verify(perLp) {
   const tokens = readJson(TOKENS_F, {});
   const ver = readJson(VERIFY_F, {});
   for (const lp of LAUNCHPADS) {
-    const have = Object.keys(ver).filter((m) => tokens[m]?.lp === lp.id && ver[m].result !== 'error').length;
+    const have = Object.keys(ver).filter((m) => tokens[m]?.lp === lp.id && (ver[m].result === 'match' || ver[m].v2 || ver[m].result.startsWith('too') || ver[m].result === 'no-history')).length;
     const need = Math.max(0, perLp - have);
     if (!need) continue;
     const cands = Object.keys(tokens)
-      .filter((m) => tokens[m].lp === lp.id && !ver[m])
+      .filter((m) => tokens[m].lp === lp.id && (!ver[m] || ver[m].result === 'error' || (ver[m].result === 'mismatch' && !ver[m].v2)))
       .sort((a, b) => hashNum(a) - hashNum(b))
       .slice(0, need);
     for (const m of cands) {
@@ -321,6 +327,8 @@ async function verify(perLp) {
             family: c.launchpad?.family || null,
             signature: c.signature,
             blockTime: c.blockTime,
+            mintCreatedIn: c.mintCreatedIn,
+            v2: true,
             at: now,
           };
         console.log(`verify ${lp.id} ${m.slice(0, 6)}… ${ver[m].result}`);
@@ -328,7 +336,7 @@ async function verify(perLp) {
         ver[m] = { result: 'error', error: String(e.message).slice(0, 120), at: now };
         console.error('verify', m, e.message);
       }
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 700));
     }
   }
   writeJson(VERIFY_F, ver);
