@@ -81,6 +81,8 @@ th[aria-sort="descending"] button::after { content: " \2193"; }
 .kv dt { color: var(--ink2); }
 .kv dd { margin: 0; word-break: break-all; }
 table.mini { margin-top: 8px; border: 1px solid var(--line); }
+table.mini caption { caption-side: top; text-align: left; padding: 4px 6px; color: var(--ink2); }
+table.mini tfoot td { border-top: 1px solid var(--line); color: var(--ink2); }
 .method p, .method li { max-width: 80ch; }
 .foot { border-top: 1px solid var(--line); padding: 24px 20px 40px; font-size: 14px; color: var(--ink2); }
 #viz-tip { position: fixed; display: none; pointer-events: none; z-index: 10; max-width: 320px; background: var(--ink); color: var(--surface); font-size: 13px; padding: 6px 9px; border-radius: 6px; }

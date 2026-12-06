@@ -41,3 +41,20 @@ export function tokenState(r, mint) {
     topPools: top,
   };
 }
+
+// Every pool CoinGecko lists for a token (tokens/{mint}/pools, first page),
+// with each pool's own reserve. This can include pools that are missing from
+// the token's top_pools, such as the AMM pool a token migrated to.
+export function poolList(r) {
+  return (r?.data || []).map((p) => {
+    const a = p.attributes || {};
+    const h = a.transactions?.h24 || {};
+    return {
+      address: a.address,
+      dex: p.relationships?.dex?.data?.id || null,
+      reserveUsd: Number(a.reserve_in_usd || 0),
+      createdAt: a.pool_created_at,
+      trades24h: (h.buys || 0) + (h.sells || 0),
+    };
+  });
+}

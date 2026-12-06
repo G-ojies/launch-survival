@@ -17,7 +17,7 @@ Built from 1 Dec 2026 for the Long Tail hackathon.
 ## What it shows
 
 - **A clear rule for "real liquidity"**, with toggles: total liquidity across the token's pools of at least $1,000 / $5,000 / $20,000, and at least 1 / 10 / 100 trades (buys plus sells) in the last 24 hours.
-- **Headline per launchpad**: alive at 7 days, per 1,000 launches, with the sample size and a 95% interval. 1-day and 30-day numbers underneath.
+- **Headline per launchpad**: alive per 1,000 launches, with the sample size and a 95% interval, and the other ages underneath. The headline age is the same for every card so they compare like for like. It is 7 days once every launchpad in the headline has at least 30 observations at 7 days; until then it is 1 day, and the page says which. In the first week of snapshots only the onchain pump.fun sample has 7-day observations, because launches found young need a week of daily snapshots to reach day 7, so for now the page leads with 1 day.
 - **Survival at 1, 7 or 30 days** as a bar chart, and **survival by age** (day 0 to 30) as small multiples, one per launchpad.
 - **What this means this week**: short sentences filled in from the computed numbers by fixed templates (no AI model writes them).
 - **Backfilled activity**: for older launches, the share that still traded at least $1,000 on day 1, 7 and 30, from hourly OHLCV. This is shown separately and never mixed with the observed liquidity numbers.

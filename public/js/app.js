@@ -260,7 +260,7 @@ function verdict(s) {
   if (!s || s.error) return { alive: false, why: 'CoinGecko has no pool data for this token.' };
   const okR = s.reserveUsd >= t.reserve;
   const okT = s.trades24h >= t.trades;
-  return { alive: okR && okT, why: `Liquidity ${usd(Math.round(s.reserveUsd))} (${okR ? 'meets' : 'below'} ${usd(t.reserve)}), ${s.trades24h} trades in 24h (${okT ? 'meets' : 'below'} ${t.trades}).` };
+  return { alive: okR && okT, why: `Token liquidity ${usd(Math.round(s.reserveUsd))} (CoinGecko's total across the token's pools; ${okR ? 'meets' : 'below'} ${usd(t.reserve)}), ${s.trades24h} trades in 24h on its top pools (${okT ? 'meets' : 'below'} ${t.trades}).` };
 }
 
 function renderCheck(r) {
@@ -281,10 +281,17 @@ function renderCheck(r) {
     lines.push(`<p>Created ${c.blockTime ? fmtDate(c.blockTime) : ''} in <a href="https://solscan.io/tx/${esc(c.signature)}" target="_blank" rel="noopener">${esc(short(c.signature))}</a>, which called <strong>${c.launchpad ? esc(c.launchpad.family) : 'no launchpad program we track'}</strong>${c.launchpad ? ` (<code>${esc(short(c.launchpad.program))}</code>)` : ''}.</p>`);
   else if (c && c.tooManyTxs) lines.push('<p class="small">Too many transactions to reach the creation transaction with a public RPC (we stop after 6,000).</p>');
   else if (c && c.error) lines.push(`<p class="warn">Creation lookup failed: ${esc(c.error)}</p>`);
-  if (s && s.topPools && s.topPools.length)
-    lines.push(`<table class="mini"><thead><tr><th>Pool</th><th>DEX</th><th class="num">Liquidity</th><th class="num">Trades 24h</th></tr></thead><tbody>${s.topPools
+  const pools = s && !s.error ? (s.pools && s.pools.length ? s.pools : s.topPools || []) : [];
+  if (pools.length) {
+    const sum = pools.reduce((a, p) => a + p.reserveUsd, 0);
+    const listed = s.pools && s.pools.length ? 'every pool CoinGecko lists for the token' : "the token's top pools only (the full pool list did not load)";
+    lines.push(`<table class="mini"><caption class="small">Pool reserves, ${listed}</caption><thead><tr><th>Pool</th><th>DEX</th><th class="num">Pool reserve</th><th class="num">Trades 24h</th></tr></thead><tbody>${pools
       .map((p) => `<tr><td><code>${esc(short(p.address))}</code></td><td>${esc(p.dex || '')}</td><td class="num">${usd(Math.round(p.reserveUsd))}</td><td class="num">${p.trades24h}</td></tr>`)
-      .join('')}</tbody></table>`);
+      .join('')}</tbody><tfoot><tr><td colspan="2">Sum of pool reserves</td><td class="num">${usd(Math.round(sum))}</td><td></td></tr><tr><td colspan="2">Token liquidity (CoinGecko token total, used by the rule)</td><td class="num">${usd(Math.round(s.reserveUsd))}</td><td></td></tr></tfoot></table>`);
+    const diff = Math.abs(sum - s.reserveUsd);
+    if (diff >= 1 && diff > 0.05 * Math.max(sum, s.reserveUsd))
+      lines.push(`<p class="small">CoinGecko reports these two figures separately and they differ here: the token total is ${usd(Math.round(s.reserveUsd))}, the pools above add up to ${usd(Math.round(sum))}. The alive rule uses the token total, the same figure the dashboard uses.</p>`);
+  }
   lines.push(`<p class="small">Fetched ${esc(r.fetchedAt)}. <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>.</p>`);
   return lines.join('');
 }

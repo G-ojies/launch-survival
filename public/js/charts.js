@@ -97,15 +97,15 @@ export function barsSvg(summary, key, age, theme, { width = 960 } = {}) {
   const H = m.t + rows.length * rh + m.b + (few.length ? 18 : 0);
   const iw = width - m.l - m.r;
   const maxV = Math.max(0.01, ...rows.map((x) => Math.min(x.r.ci[1], x.r.p * 2 + 0.01)));
-  const niceMax = niceCeil(maxV);
+  const axis = niceTicks(maxV);
+  const niceMax = axis.max;
   const X = (p) => m.l + (Math.min(p, niceMax) / niceMax) * iw;
   let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Survival at ${age} days by launchpad'>`;
   s += `<rect width='${width}' height='${H}' fill='${theme.bg}'/>`;
   s += `<text x='${m.l}' y='18' font-size='12' fill='${theme.ink2}'>Share of launches with real liquidity at ${age} day${age > 1 ? 's' : ''} old (observed). Whisker = 95% interval.</text>`;
-  for (let i = 0; i <= 4; i++) {
-    const v = (niceMax * i) / 4;
+  for (const v of axis.ticks) {
     s += `<line x1='${X(v)}' x2='${X(v)}' y1='${m.t}' y2='${H - m.b}' stroke='${theme.grid}'/>`;
-    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, niceMax < 0.05 ? 1 : 0)}</text>`;
+    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, axis.decimals)}</text>`;
   }
   rows.forEach(({ lp, r }, i) => {
     const y = m.t + i * rh + 6;
@@ -122,6 +122,27 @@ export function barsSvg(summary, key, age, theme, { width = 960 } = {}) {
   return s;
 }
 
+// Axis ticks for a share axis (0 to max). The step is 1, 2 or 5 times a
+// power of ten, so every tick is a round percentage and the labels never
+// skip a value through rounding. Returns at most 6 intervals.
+export function niceTicks(maxV, maxIntervals = 5) {
+  const v = Math.min(1, Math.max(1e-6, maxV));
+  let step = 1;
+  for (let e = -5; e <= 0; e++) {
+    const found = [1, 2, 5].map((m) => m * 10 ** e).find((st) => Math.ceil(v / st - 1e-9) <= maxIntervals);
+    if (found) {
+      step = found;
+      break;
+    }
+  }
+  const n = Math.max(1, Math.ceil(v / step - 1e-9));
+  const round = (x) => Number(x.toPrecision(12));
+  const ticks = Array.from({ length: n + 1 }, (_, i) => round(i * step));
+  const stepPct = round(step * 100);
+  const decimals = stepPct >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(stepPct) - 1e-9));
+  return { max: ticks[n], step, ticks, decimals };
+}
+
 function niceCeil(v) {
   const steps = [0.005, 0.01, 0.02, 0.04, 0.05, 0.1, 0.2, 0.25, 0.4, 0.5, 0.75, 1];
   return steps.find((x) => x >= v) || 1;
@@ -136,7 +157,8 @@ export function backfillSvg(summary, theme, { width = 960 } = {}) {
   const iw = width - m.l - m.r;
   let maxV = 0.01;
   for (const lp of lps) for (const c of summary.backfillCurves[lp.id]) if (c.n) maxV = Math.max(maxV, c.p);
-  const niceMax = niceCeil(maxV * 1.1);
+  const axis = niceTicks(maxV * 1.1);
+  const niceMax = axis.max;
   const X = (p) => m.l + (p / niceMax) * iw;
   const shapes = { 1: 'circle', 7: 'square', 30: 'diamond' };
   let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Backfilled trading activity by age'>`;
@@ -148,10 +170,9 @@ export function backfillSvg(summary, theme, { width = 960 } = {}) {
     lx += 80;
   }
   s += `<text x='${lx + 10}' y='24' font-size='12' fill='${theme.ink2}'>share that traded at least $${summary.backfillMinVolume.toLocaleString('en-US')} in that 24h (backfilled from hourly OHLCV)</text>`;
-  for (let i = 0; i <= 4; i++) {
-    const v = (niceMax * i) / 4;
+  for (const v of axis.ticks) {
     s += `<line x1='${X(v)}' x2='${X(v)}' y1='${m.t}' y2='${H - m.b}' stroke='${theme.grid}'/>`;
-    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, 0)}</text>`;
+    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, axis.decimals)}</text>`;
   }
   lps.forEach((lp, i) => {
     const y = m.t + i * rh + rh / 2;
@@ -276,16 +297,16 @@ export function biasSvg(summary, key, theme, { width = 960 } = {}) {
   const H = m.t + Math.max(1, rows.length) * rh + m.b;
   const iw = width - m.l - m.r;
   const maxV = Math.max(0.01, ...rows.flatMap((r) => [r.chain.p, r.late.p]));
-  const niceMax = niceCeil(maxV * 1.1);
+  const axis = niceTicks(maxV * 1.1);
+  const niceMax = axis.max;
   const X = (p) => m.l + (Math.min(p, niceMax) / niceMax) * iw;
   let s = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${H}' width='${width}' height='${H}' ${FONT} role='img' aria-label='Survivorship bias in pump.fun survival'>`;
   s += `<rect width='${width}' height='${H}' fill='${theme.bg}'/>`;
   s += `<rect x='${m.l}' y='12' width='12' height='12' rx='2' fill='${theme.accent}'/><text x='${m.l + 18}' y='22' font-size='12' fill='${theme.ink}'>Picked from Solana (every launch, unbiased)</text>`;
   s += `<rect x='${m.l + 300}' y='12' width='12' height='12' rx='2' fill='${c2}'/><text x='${m.l + 318}' y='22' font-size='12' fill='${theme.ink}'>Picked from CoinGecko's live pool index when already a week+ old</text>`;
-  for (let i = 0; i <= 4; i++) {
-    const v = (niceMax * i) / 4;
+  for (const v of axis.ticks) {
     s += `<line x1='${X(v)}' x2='${X(v)}' y1='${m.t}' y2='${H - m.b}' stroke='${theme.grid}'/>`;
-    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, 0)}</text>`;
+    s += `<text x='${X(v)}' y='${H - m.b + 15}' font-size='10' text-anchor='middle' fill='${theme.ink2}'>${pct(v, axis.decimals)}</text>`;
   }
   if (!rows.length) s += `<text x='${m.l}' y='${m.t + 24}' font-size='12' fill='${theme.ink2}'>Not enough overlapping observations yet.</text>`;
   rows.forEach((r, i) => {
